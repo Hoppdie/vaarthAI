@@ -1,5 +1,5 @@
 # Collected utterance data (personal, never commit)
-data/
+data/*
 !data/.gitkeep
 
 # Downloaded model weights
