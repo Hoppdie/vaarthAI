@@ -41,11 +41,14 @@ def register_nvidia_dlls() -> list[str]:
     registered = []
     if sys.platform != "win32":
         return registered
-    site_packages = Path(sys.prefix) / "Lib" / "site-packages"
-    for sub in ("nvidia/cublas/bin", "nvidia/cudnn/bin"):
-        dll_dir = site_packages / sub
-        if dll_dir.is_dir():
-            os.add_dll_directory(str(dll_dir))
-            os.environ["PATH"] = str(dll_dir) + os.pathsep + os.environ.get("PATH", "")
-            registered.append(str(dll_dir))
+    # Search every import root (covers venv sys.prefix AND PYTHONPATH launches).
+    candidates = [Path(sys.prefix) / "Lib" / "site-packages"]
+    candidates += [Path(p) for p in sys.path if p]
+    for root in candidates:
+        for sub in ("nvidia/cublas/bin", "nvidia/cudnn/bin"):
+            dll_dir = root / sub
+            if dll_dir.is_dir() and str(dll_dir) not in registered:
+                os.add_dll_directory(str(dll_dir))
+                os.environ["PATH"] = str(dll_dir) + os.pathsep + os.environ.get("PATH", "")
+                registered.append(str(dll_dir))
     return registered
