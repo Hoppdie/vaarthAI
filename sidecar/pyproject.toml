@@ -1,0 +1,23 @@
+[project]
+name = "vaarthai-sidecar"
+version = "0.1.0"
+description = "VaarthAI transcription engine: faster-whisper large-v3 on CUDA, EN/TA/Tanglish -> English"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "faster-whisper>=1.1.0",
+    "sounddevice>=0.5",
+    "numpy>=1.26",
+    # CUDA runtime libs for ctranslate2 on Windows (no system CUDA install needed)
+    "nvidia-cublas-cu12",
+    "nvidia-cudnn-cu12>=9",
+]
+
+[project.scripts]
+vaarthai = "vaarthai_sidecar.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["vaarthai_sidecar"]
