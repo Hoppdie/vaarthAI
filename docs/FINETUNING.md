@@ -12,14 +12,16 @@ use app → log utterances → flag/correct mistakes → export dataset
 
 ## Data collection (Phase 3)
 
-Per utterance, stored under `data/YYYY-MM-DD/`:
+Audio on disk, metadata in SQLite (`data/vaarthai.db`):
 
-| File | Contents |
+| Store | Contents |
 |---|---|
-| `{uuid}.wav` | 16kHz mono audio as sent to the model |
-| `{uuid}.json` | model output text, model version, latency, flagged?, corrected_text? |
+| `data/audio/{uuid}.wav` | 16kHz mono audio as sent to the model |
+| `utterances` table | id, timestamp, audio_path, raw_transcript, corrected_transcript, edited, flagged, confidence (avg_logprob), language, language_probs (JSON), latency_ms, duration_s, model_version |
 
-Ground truth hierarchy: `corrected_text` (user-provided) > unflagged model output (assumed correct) > flagged-without-correction (excluded from training, kept for eval).
+Ground truth hierarchy: `corrected_transcript` (user-provided) > unflagged model output (assumed correct) > flagged-without-correction (excluded from training, kept for eval).
+
+**Confidence-driven curation:** utterances below ~0.60 equivalent confidence trigger a review nudge in the widget. Corrected low-confidence pairs are weighted highest at training time — they're exactly where the model is wrong about *your* speech.
 
 Volume target before first training run: **5–10 hours** of audio (~4–8k utterances).
 
