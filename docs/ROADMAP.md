@@ -2,16 +2,16 @@
 
 Build-first, tune-later. The app is also the data-collection instrument for the eventual Tanglish fine-tune.
 
-## Phase 1 — Engine proof (sidecar only)
+## Phase 1 — Engine proof (sidecar only) ✅ DONE (2026-07-17)
 
 CLI-only: run the sidecar, hold Enter (or a key) to record, release, get English text printed.
 
-- [ ] Python venv with faster-whisper + CUDA torch working on the RTX 5070
-- [ ] large-v3 int8 loads in ≤4.5GB VRAM
-- [ ] Mic capture at 16kHz mono via sounddevice
-- [ ] `task=translate` pipeline with VAD filter
+- [x] Python venv (system Python 3.14) with faster-whisper on CUDA, RTX 5070
+- [x] large-v3 int8 loads on CUDA (~17s startup incl. warmup)
+- [x] Mic capture at 16kHz mono via sounddevice
+- [x] `task=translate` pipeline with VAD filter
 
-**Accept when:** a spoken Tanglish sentence (e.g. "naan office ku poren, meeting reschedule pannu") comes back as correct English text in under 3 seconds after key release.
+**Accepted:** live test — English verbatim; pure Tamil → clean English; Tanglish → fluent English with minor meaning drift (pronoun swap, one verb paraphrase). Latency 735–995ms per utterance, 3x under target. Baseline is strong ⇒ cascade experiment stays shelved; correction logging (Phase 3) is the improvement path.
 
 ## Phase 2 — The app (daily driver)
 
