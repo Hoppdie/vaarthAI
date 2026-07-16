@@ -2,7 +2,7 @@
 name = "vaarthai-sidecar"
 version = "0.1.0"
 description = "VaarthAI transcription engine: faster-whisper large-v3 on CUDA, EN/TA/Tanglish -> English"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12"
 dependencies = [
     "faster-whisper>=1.1.0",
     "sounddevice>=0.5",

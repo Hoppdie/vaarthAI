@@ -1,12 +1,10 @@
 @echo off
-rem VaarthAI launcher - bypasses venv trampolines (they fail in some shells).
-rem Calls the uv-managed base Python directly and points it at the venv's packages.
+rem VaarthAI launcher. Venv is built on the system Python (C:\Python314).
 setlocal
-set "BASE_PY=%APPDATA%\uv\python\cpython-3.12.13-windows-x86_64-none\python.exe"
 set "HERE=%~dp0"
-set "PYTHONPATH=%HERE%.venv\Lib\site-packages;%HERE%"
-if not exist "%BASE_PY%" (
-    echo ERROR: Python not found at %BASE_PY%
+set "VENV_PY=%HERE%.venv\Scripts\python.exe"
+if not exist "%VENV_PY%" (
+    echo ERROR: venv missing. Run: C:\Python314\python.exe -m venv .venv ^&^& .venv\Scripts\pip install -e .
     exit /b 1
 )
-"%BASE_PY%" -m vaarthai_sidecar.cli %*
+"%VENV_PY%" -m vaarthai_sidecar.cli %*
