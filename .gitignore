@@ -29,3 +29,7 @@ Thumbs.db
 .idea/
 .vscode/
 *.log
+
+# Tauri
+src-tauri/target/
+src-tauri/gen/

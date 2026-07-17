@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>VaarthAI</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="pill" class="idle" data-tauri-drag-region>
+    <div id="dot" data-tauri-drag-region>
+      <svg id="mic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <rect x="9" y="3" width="6" height="11" rx="3"/>
+        <path d="M5 11a7 7 0 0 0 14 0"/>
+        <line x1="12" y1="18" x2="12" y2="21"/>
+      </svg>
+    </div>
+    <div id="wave" class="hidden"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    <div id="shimmer" class="hidden"></div>
+    <div id="preview" class="hidden"></div>
+    <div id="toggle-ring" class="hidden"></div>
+    <button id="gear" title="Settings">⚙</button>
+  </div>
+
+  <div id="settings" class="hidden">
+    <div class="row">
+      <label>Hotkey</label>
+      <button id="bind" class="bind-btn">Right Ctrl</button>
+    </div>
+    <div class="row">
+      <label>Pause in fullscreen apps</label>
+      <input type="checkbox" id="autopause" checked />
+    </div>
+    <div class="row">
+      <label>Dictation</label>
+      <button id="pausebtn" class="bind-btn">Pause</button>
+    </div>
+    <div class="hint" id="hint">Hold = talk · double-tap = hands-free</div>
+  </div>
+
+  <script src="main.js"></script>
+</body>
+</html>

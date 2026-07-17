@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "widget-ui",
+      "runtimeExecutable": "C:\\Users\\Adhiyan\\Projects\\vaarthai\\sidecar\\.venv\\Scripts\\python.exe",
+      "runtimeArgs": ["-m", "http.server", "4173", "--directory", "C:\\Users\\Adhiyan\\Projects\\vaarthai\\ui"],
+      "port": 4173
+    }
+  ]
+}
