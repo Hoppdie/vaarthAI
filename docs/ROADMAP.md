@@ -13,16 +13,17 @@ CLI-only: run the sidecar, hold Enter (or a key) to record, release, get English
 
 **Accepted:** live test — English verbatim; pure Tamil → clean English; Tanglish → fluent English with minor meaning drift (pronoun swap, one verb paraphrase). Latency 735–995ms per utterance, 3x under target. Baseline is strong ⇒ cascade experiment stays shelved; correction logging (Phase 3) is the improvement path.
 
-## Phase 2 — The app (daily driver)
+## Phase 2 — The app (daily driver) 🔨 BUILT, awaiting live acceptance
 
-Tauri shell wrapping the sidecar.
+Tauri shell wrapping the sidecar. Built 2026-07-17 night; compiles clean, app + sidecar launch verified, widget states verified in browser. Untested with real hands: hotkey press, text injection, tray, settings rebinding.
 
-- [ ] Sidecar spawn/supervise + stdio JSON IPC (contract in ARCHITECTURE.md)
-- [ ] Global hotkeys: hold = push-to-talk, tap = toggle
-- [ ] Glassmorphism floating widget (spec in UI-DESIGN.md) with idle / recording / transcribing / done states
-- [ ] Text injection into focused app via enigo; clipboard fallback
-- [ ] Tray icon: pause, settings, quit
-- [ ] Windows installer via `tauri build`
+- [x] Sidecar spawn/supervise + stdio JSON IPC (contract in ARCHITECTURE.md)
+- [x] Global hotkeys: Right Ctrl default — hold = push-to-talk, double-tap = toggle latch, lone tap cancels; Discord-style rebind in settings
+- [x] Glassmorphism floating widget (acrylic backdrop) with idle / recording / transcribing / done / error states + waveform
+- [x] Text injection into focused app via enigo (clipboard fallback deferred)
+- [x] Tray icon: pause, settings, quit; fullscreen auto-pause poller
+- [ ] Live acceptance test (hotkey → speak → text lands in target app)
+- [ ] Windows installer via `tauri build` (after acceptance)
 
 **Accept when:** you can dictate a WhatsApp Web message and a VS Code comment hands-free, and you use it voluntarily for a full day.
 
