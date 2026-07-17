@@ -72,8 +72,12 @@ impl Sidecar {
     }
 
     pub fn send(&self, cmd: &str) {
+        self.send_json(json!({"cmd": cmd}));
+    }
+
+    pub fn send_json(&self, msg: Value) {
         if let Some(stdin) = self.stdin.lock().unwrap().as_mut() {
-            let _ = writeln!(stdin, "{}", json!({"cmd": cmd}));
+            let _ = writeln!(stdin, "{msg}");
             let _ = stdin.flush();
         }
     }

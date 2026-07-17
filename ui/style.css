@@ -64,6 +64,17 @@ body { display: flex; align-items: flex-start; justify-content: center; padding-
   color: rgba(255,255,255,0.9);
 }
 
+/* ---------- flag button ---------- */
+#flag {
+  background: none; border: none;
+  color: rgba(255,255,255,0.5);
+  font-size: 14px; cursor: pointer;
+  padding: 2px 4px;
+  transition: color 120ms ease;
+}
+#flag:hover { color: #FF453A; }
+#flag.flagged { color: #FF453A; }
+
 /* ---------- toggle latch ring ---------- */
 #toggle-ring {
   position: absolute; inset: -3px;

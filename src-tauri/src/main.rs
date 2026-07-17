@@ -142,6 +142,13 @@ fn is_paused(state: State<AppState>) -> bool {
     *state.paused.lock().unwrap()
 }
 
+#[tauri::command]
+fn flag_last(state: State<AppState>, corrected: Option<String>) {
+    state
+        .sidecar
+        .send_json(json!({"cmd": "flag_last", "corrected_text": corrected}));
+}
+
 fn main() {
     let cfg = settings::load();
 
@@ -159,7 +166,8 @@ fn main() {
             set_hotkey,
             set_auto_pause,
             set_paused,
-            is_paused
+            is_paused,
+            flag_last
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

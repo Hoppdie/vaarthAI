@@ -25,6 +25,8 @@ class TranscriptionResult:
     latency_ms: int
     language: str
     language_probability: float
+    confidence: float | None  # exp(mean avg_logprob) across segments, ~0..1
+    language_probs: dict | None  # top-5 {lang: prob}
 
 
 class Engine:
@@ -60,12 +62,26 @@ class Engine:
             vad_parameters={"min_silence_duration_ms": 400},
             condition_on_previous_text=False,
         )
-        text = " ".join(seg.text.strip() for seg in segments).strip()
+        seg_list = list(segments)
+        text = " ".join(seg.text.strip() for seg in seg_list).strip()
         latency_ms = int((time.perf_counter() - t0) * 1000)
+        confidence = None
+        if seg_list:
+            import math
+
+            confidence = round(
+                math.exp(sum(s.avg_logprob for s in seg_list) / len(seg_list)), 3
+            )
+        lang_probs = None
+        if info.all_language_probs:
+            top = sorted(info.all_language_probs, key=lambda x: -x[1])[:5]
+            lang_probs = {lang: round(p, 3) for lang, p in top}
         return TranscriptionResult(
             text=text,
             duration_s=len(audio) / SAMPLE_RATE,
             latency_ms=latency_ms,
             language=info.language,
             language_probability=info.language_probability,
+            confidence=confidence,
+            language_probs=lang_probs,
         )

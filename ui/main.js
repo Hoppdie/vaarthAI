@@ -10,6 +10,7 @@ const bars = wave.querySelectorAll("span");
 const shimmer = document.getElementById("shimmer");
 const preview = document.getElementById("preview");
 const ring = document.getElementById("toggle-ring");
+const flagBtn = document.getElementById("flag");
 const settingsPanel = document.getElementById("settings");
 const bindBtn = document.getElementById("bind");
 const autopause = document.getElementById("autopause");
@@ -24,6 +25,7 @@ function setState(state) {
   wave.classList.toggle("hidden", state !== "recording");
   shimmer.classList.toggle("hidden", state !== "transcribing");
   preview.classList.toggle("hidden", state !== "done");
+  if (state !== "done") flagBtn.classList.add("hidden");
 }
 
 async function resizeFor(settingsOpen) {
@@ -58,8 +60,15 @@ listen("sidecar", ({ payload }) => {
     case "result":
       preview.textContent = payload.text || "(silence)";
       setState("done");
+      flagBtn.classList.remove("flagged");
+      flagBtn.classList.toggle("hidden", !payload.text);
       clearTimeout(doneTimer);
-      doneTimer = setTimeout(() => setState("idle"), 1400);
+      // Low confidence: hold the preview longer and hint at review.
+      const lowConf = payload.confidence != null && payload.confidence < 0.6;
+      doneTimer = setTimeout(() => {
+        setState("idle");
+        flagBtn.classList.add("hidden");
+      }, lowConf ? 4000 : 1400);
       break;
     case "error":
       preview.textContent = payload.message;
@@ -170,6 +179,18 @@ window.addEventListener("keydown", async (e) => {
   }
   listening = false;
   bindBtn.classList.remove("listening");
+});
+
+// ---------- flag as wrong ----------
+flagBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  clearTimeout(doneTimer);
+  invoke("flag_last", { corrected: null });
+  flagBtn.classList.add("flagged");
+  doneTimer = setTimeout(() => {
+    setState("idle");
+    flagBtn.classList.add("hidden");
+  }, 800);
 });
 
 setState("idle");
