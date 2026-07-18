@@ -1,6 +1,6 @@
 # VaarthAI — Repo Conventions
 
-Free, local, open-source Wispr Flow clone. English + Tamil + Tanglish speech → English text, typed system-wide on Windows. Engine: `faster-whisper large-v3` (int8) on CUDA. Stack: Tauri (Rust) shell + Python sidecar.
+Free, local, open-source Wispr Flow clone. English + Tamil + Tanglish speech → English text, typed system-wide on Windows. Engine: `faster-whisper large-v3` (int8) on CUDA. Stack: pure Python (PySide6 shell + engine in one process). **No Rust/Tauri — Smart App Control blocks locally-compiled binaries on this machine; never reintroduce a compiled-at-dev-time component.**
 
 ## Ground rules
 - Do what's asked; nothing more. Read a file before editing it. Keep files under ~500 lines.
@@ -8,11 +8,12 @@ Free, local, open-source Wispr Flow clone. English + Tamil + Tanglish speech →
 - Prefer editing existing files over creating new ones. No docs files unless asked.
 
 ## Layout
-- `src-tauri/` — Rust: global hotkeys, transparent widget window, text injection (`enigo`), tray, settings, sidecar lifecycle.
-- `ui/` — frontend for the glassmorphism widget (Tauri webview).
-- `sidecar/` — Python: long-lived faster-whisper process, mic capture (`sounddevice`), IPC over stdio/local socket.
+- `sidecar/vaarthai_app/` — PySide6 app: keyboard hook, glass widget, tray, injection, controller.
+- `sidecar/vaarthai_sidecar/` — engine (faster-whisper), mic capture, SQLite datastore, CLI, legacy stdio server.
+- `sidecar/.venv/` — venv on system Python `C:\Python314` (NOT uv-managed; uv pythons fail on this machine).
 - `docs/` — ARCHITECTURE, ROADMAP, FINETUNING, UI-DESIGN.
 - `data/` — gitignored utterance logs for the fine-tune loop.
+- Launch app: `VaarthAI.cmd` (repo root). CLI test loop: `sidecar\run.cmd`.
 
 ## Core invariants
 - Whisper is always called with `task=translate` → English output regardless of input language. No language toggle in v1.

@@ -1,80 +1,63 @@
-# Architecture
+# Architecture (v2 — pure Python, single process)
 
-Two processes, one job: hotkey → mic audio → Whisper → English text typed into the focused app.
+One process, one job: hotkey → mic audio → Whisper → English text typed into the focused app.
+
+> **Why not Tauri/Rust?** The original two-process design (Tauri shell + Python
+> sidecar over stdio JSON) worked, but Windows **Smart App Control** blocks
+> locally-compiled unsigned binaries — every `cargo build` output. SAC stays on
+> (owner's decision, it's a one-way door), so the shell was rewritten in pure
+> Python: everything runs under the signed system Python. The old shell lives
+> in git history (`git log -- src-tauri`).
 
 ```
-┌─────────────────────────────────────────────┐
-│ Tauri shell (Rust)                          │
-│  • global hotkeys (hold = PTT, tap = toggle)│
-│  • glass widget window (always-on-top,      │
-│    transparent, frameless)                  │
-│  • text injection via enigo (keystrokes)    │
-│  • tray icon + settings                     │
-│  • spawns & supervises sidecar              │
-└──────────────┬──────────────────────────────┘
-               │ JSON over stdio (line-delimited)
-┌──────────────┴──────────────────────────────┐
-│ Python sidecar                              │
-│  • loads faster-whisper large-v3 int8 on    │
-│    CUDA once at startup (~4GB VRAM)         │
-│  • records mic via sounddevice (16kHz mono) │
-│  • task=translate → always English out      │
-│  • logs utterances to data/                 │
-└─────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────┐
+│ python -m vaarthai_app          (PySide6 / Qt)         │
+│                                                        │
+│  hotkey_hook.py   WH_KEYBOARD_LL via ctypes — true     │
+│                   press/release, bare modifiers OK,    │
+│                   repeat filtering, capture-for-rebind │
+│  controller.py    state machine (hold=PTT, double-tap  │
+│                   =toggle), owns engine+recorder+store │
+│  widget.py        glass pill + settings (native Qt,    │
+│                   acrylic blur via ctypes DWM)         │
+│  inject.py        SendInput KEYEVENTF_UNICODE typing   │
+│  fullscreen.py    SHQueryUserNotificationState — only  │
+│                   REAL fullscreen (games/video), never │
+│                   maximized windows                    │
+│  tray.py          QSystemTrayIcon: pause/settings/quit │
+│                                                        │
+│  imports directly (same venv):                         │
+│  vaarthai_sidecar.engine     faster-whisper large-v3   │
+│                              int8 CUDA, task=translate │
+│  vaarthai_sidecar.record     sounddevice 16kHz mono    │
+│  vaarthai_sidecar.datastore  SQLite + WAV logging      │
+└────────────────────────────────────────────────────────┘
 ```
 
-## Why two processes
-
-faster-whisper needs Python + CUDA; the UI needs native hotkeys, transparency, and keystroke injection. Tauri gives a tiny Rust shell with a webview for the glass UI; the sidecar keeps the model resident so transcription latency is inference-only (~1–2s per utterance on an RTX 5070).
-
-## IPC contract (v1)
-
-Line-delimited JSON over the sidecar's stdin/stdout.
-
-Shell → sidecar:
-```json
-{"cmd": "start_recording"}
-{"cmd": "stop_recording"}          // triggers transcription of the buffer
-{"cmd": "cancel"}
-{"cmd": "ping"}
-{"cmd": "shutdown"}
-```
-
-Sidecar → shell:
-```json
-{"event": "ready", "model": "large-v3", "device": "cuda"}
-{"event": "recording"}
-{"event": "level", "rms": 0.42}     // for widget waveform animation, ~10Hz
-{"event": "transcribing"}
-{"event": "result", "text": "...", "utterance_id": "uuid", "duration_s": 3.2, "latency_ms": 1400}
-{"event": "error", "message": "..."}
-```
-
-## Flow (push-to-talk)
-
-1. User holds hotkey → shell sends `start_recording`, widget shows recording state.
-2. User releases → `stop_recording`; widget shows transcribing state.
-3. Sidecar runs faster-whisper (`task=translate`, VAD filter on), returns `result`.
-4. Shell injects `text` into the focused window via enigo, widget flashes done → idle.
-
-Toggle mode is the same with tap-to-start / tap-to-stop.
+Threads: Qt main (UI + state machine) · kbd-hook (Win32 message loop) ·
+engine-load (once) · transcribe (per utterance) · sounddevice callback.
+Hook events cross into Qt via a `Signal(bool)` — never touch Qt from the hook thread.
 
 ## Key decisions
 
 | Decision | Choice | Why |
 |---|---|---|
-| Model | large-v3 int8 (faster-whisper/CTranslate2) | Best Tamil/Tanglish accuracy that fits 8GB alongside desktop use |
-| Task | always `translate` | English out for EN/TA/mixed input; kills the language-toggle UX problem |
-| Text injection | simulated keystrokes (enigo) | Works in any app; clipboard-paste fallback for very long text |
-| IPC | stdio JSON lines | Simplest thing that works; no ports, no deps |
-| Audio | 16kHz mono WAV buffers in memory | Whisper's native input format |
+| Hotkey capture | Low-level keyboard hook (ctypes) | RegisterHotKey can't bind bare Right Ctrl and spams key-repeat; the LL hook is what Discord uses |
+| Fullscreen detection | `SHQueryUserNotificationState` | Rect-vs-monitor checks wrongly fire for maximized windows → app felt dead ("mic not working" bug) |
+| Model | large-v3 int8, always `task=translate` | Unchanged from Phase 1; English out for EN/TA/Tanglish in |
+| Injection | SendInput unicode events, small chunks | Works app-agnostically incl. non-ASCII; no clipboard clobber |
+| UI | Native Qt painting + acrylic composition | No web stack; glass look survives without WebView |
+
+## Legacy (still in repo, unused by the app)
+
+`vaarthai_sidecar/server.py` — the stdio JSON protocol from the two-process era.
+Kept because it's the obvious integration point if a non-Python shell ever returns.
+`vaarthai_sidecar/cli.py` — Phase 1 terminal dictation, still handy for quick tests
+(`sidecar\run.cmd`).
 
 ## Failure handling
 
-- Sidecar crash → shell restarts it, widget shows reconnecting state.
-- No CUDA → sidecar falls back to CPU int8 with a warning event (slow but functional).
-- Focused app rejects synthetic input (elevated windows) → clipboard fallback + toast.
-
-## Later (post-v1)
-
-Streaming partial results, correction capture from clipboard diffing, LoRA adapter hot-swap (see FINETUNING.md).
+- Engine load failure → error state on the widget with the exception message.
+- Mic open failure → error state; hotkey press while broken is a no-op.
+- Typing into elevated windows can silently fail (Windows blocks synthetic input
+  across integrity levels) — known limitation, documented in README.

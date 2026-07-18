@@ -1,0 +1,222 @@
+"""Controller: owns engine/recorder/datastore, runs the dictation state machine.
+
+Hook-thread events arrive via Qt signals (thread-safe); heavy work (model load,
+transcription) runs on a worker thread so the UI never blocks.
+"""
+
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QTimer, Signal
+
+from . import fullscreen, inject
+from .settings import Settings
+
+
+class Controller(QObject):
+    # UI-facing signals
+    state_changed = Signal(str)            # loading|idle|recording|transcribing|done|error
+    level = Signal(float)                  # 0..1 mic RMS while recording
+    result = Signal(str, float)            # text, confidence (-1 if unknown)
+    error = Signal(str)
+    ready = Signal(str, str)               # model, device
+    latched_changed = Signal(bool)
+    paused_changed = Signal(bool)
+
+    # internal: marshal hook-thread callbacks onto the Qt main thread
+    _hotkey_signal = Signal(bool)
+
+    def __init__(self, cfg: Settings):
+        super().__init__()
+        self.cfg = cfg
+        self.engine = None
+        self.recorder = None
+        self.store = None
+        self.paused = False
+        self.fs_paused = False
+        self.latched = False
+        self._last_press: float | None = None
+        self._press_started: float | None = None
+        self._last_utterance_id: str | None = None
+        self._level_timer = QTimer(self)
+        self._level_timer.setInterval(100)
+        self._level_timer.timeout.connect(self._pump_level)
+        self._hotkey_signal.connect(self._on_hotkey_main)
+
+        self._fs_timer = QTimer(self)
+        self._fs_timer.setInterval(2000)
+        self._fs_timer.timeout.connect(self._poll_fullscreen)
+        self._fs_timer.start()
+
+    # ---------- lifecycle ----------
+
+    def start_engine(self) -> None:
+        threading.Thread(target=self._load, daemon=True, name="engine-load").start()
+
+    def _load(self) -> None:
+        try:
+            from vaarthai_sidecar.engine import Engine
+            from vaarthai_sidecar.record import Recorder
+
+            self.engine = Engine(model_size=self.cfg.model)
+            self.recorder = Recorder()
+            if self.cfg.logging_enabled:
+                from vaarthai_sidecar.datastore import DataStore
+
+                data_dir = Path(__file__).resolve().parent.parent.parent / "data"
+                self.store = DataStore(data_dir)
+            self.ready.emit(self.cfg.model, self.engine.device)
+            self.state_changed.emit("idle")
+        except Exception as e:
+            self.error.emit(f"engine failed: {e.__class__.__name__}: {e}")
+            self.state_changed.emit("error")
+
+    # ---------- hotkey state machine (hold=PTT, double-tap=toggle) ----------
+
+    def on_hotkey(self, pressed: bool) -> None:
+        """Called from the hook thread — bounce to the Qt main thread."""
+        self._hotkey_signal.emit(pressed)
+
+    def _on_hotkey_main(self, pressed: bool) -> None:
+        if self.engine is None or self.paused or self.fs_paused:
+            return
+        now = time.monotonic()
+        if pressed:
+            is_double = (
+                self._last_press is not None
+                and (now - self._last_press) * 1000 < self.cfg.double_tap_ms
+            )
+            self._last_press = now
+            self._press_started = now
+            if self.latched:
+                self._set_latched(False)
+                self._stop_and_transcribe()
+            elif is_double:
+                self._set_latched(True)  # recording already running from first tap
+            else:
+                self._start_recording()
+        else:
+            if self.latched:
+                return
+            held_ms = (now - (self._press_started or now)) * 1000
+            if held_ms >= self.cfg.tap_threshold_ms:
+                self._stop_and_transcribe()
+            else:
+                # Lone short tap: cancel unless it becomes a double-tap.
+                QTimer.singleShot(self.cfg.double_tap_ms, self._maybe_cancel_tap)
+
+    def _maybe_cancel_tap(self) -> None:
+        if self.latched:
+            return
+        recent_press = (
+            self._press_started is not None
+            and (time.monotonic() - self._press_started) * 1000 < self.cfg.double_tap_ms
+        )
+        if not recent_press:
+            self._cancel_recording()
+
+    def _set_latched(self, value: bool) -> None:
+        self.latched = value
+        self.latched_changed.emit(value)
+
+    # ---------- recording ----------
+
+    def _start_recording(self) -> None:
+        if self.recorder is None:
+            return
+        try:
+            self.recorder.start()
+        except Exception as e:
+            self.error.emit(f"mic error: {e}")
+            self.state_changed.emit("error")
+            return
+        self._level_timer.start()
+        self.state_changed.emit("recording")
+
+    def _cancel_recording(self) -> None:
+        self._level_timer.stop()
+        if self.recorder and self.recorder._stream is not None:
+            self.recorder.stop()
+        self.state_changed.emit("idle")
+
+    def _pump_level(self) -> None:
+        if self.recorder and self.recorder._chunks:
+            import numpy as np
+
+            chunk = self.recorder._chunks[-1]
+            rms = float(np.sqrt(np.mean(chunk**2)))
+            self.level.emit(min(1.0, rms * 8))
+
+    def _stop_and_transcribe(self) -> None:
+        from vaarthai_sidecar.engine import SAMPLE_RATE
+
+        self._level_timer.stop()
+        if self.recorder is None or self.recorder._stream is None:
+            return
+        audio = self.recorder.stop()
+        if len(audio) < SAMPLE_RATE // 4:
+            self.state_changed.emit("idle")
+            return
+        self.state_changed.emit("transcribing")
+        threading.Thread(
+            target=self._transcribe, args=(audio,), daemon=True, name="transcribe"
+        ).start()
+
+    def _transcribe(self, audio) -> None:
+        from vaarthai_sidecar.engine import SAMPLE_RATE
+
+        try:
+            r = self.engine.transcribe(audio)
+        except Exception as e:
+            self.error.emit(f"transcribe failed: {e}")
+            self.state_changed.emit("error")
+            return
+        if r.text:
+            self._last_utterance_id = str(uuid.uuid4())
+            if self.store:
+                try:
+                    self.store.log(
+                        self._last_utterance_id, audio, SAMPLE_RATE, r.text,
+                        r.confidence, r.language, r.language_probs,
+                        r.latency_ms, r.duration_s, self.cfg.model,
+                    )
+                except Exception:
+                    pass
+            try:
+                inject.type_text(r.text + " ")
+            except Exception as e:
+                self.error.emit(f"typing failed: {e}")
+        self.result.emit(r.text, r.confidence if r.confidence is not None else -1.0)
+        self.state_changed.emit("done")
+
+    # ---------- pause / flag ----------
+
+    def set_paused(self, value: bool) -> None:
+        self.paused = value
+        if value:
+            self._set_latched(False)
+            self._cancel_recording()
+        self.paused_changed.emit(self.effective_paused())
+
+    def effective_paused(self) -> bool:
+        return self.paused or self.fs_paused
+
+    def _poll_fullscreen(self) -> None:
+        if not self.cfg.auto_pause_fullscreen:
+            if self.fs_paused:
+                self.fs_paused = False
+                self.paused_changed.emit(self.effective_paused())
+            return
+        fs = fullscreen.foreground_is_fullscreen()
+        if fs != self.fs_paused:
+            self.fs_paused = fs
+            if fs:
+                self._set_latched(False)
+                self._cancel_recording()
+            self.paused_changed.emit(self.effective_paused())
+
+    def flag_last(self) -> None:
+        if self.store and self._last_utterance_id:
+            self.store.flag(self._last_utterance_id)
