@@ -27,8 +27,8 @@ One process, one job: hotkey → mic audio → Whisper → English text typed in
 │  tray.py          QSystemTrayIcon: pause/settings/quit │
 │                                                        │
 │  imports directly (same venv):                         │
-│  vaarthai_sidecar.engine     faster-whisper large-v3   │
-│                              int8 CUDA, task=translate │
+│  vaarthai_sidecar.engine     torch+transformers        │
+│                              whisper-large-v3 fp16 CUDA│
 │  vaarthai_sidecar.record     sounddevice 16kHz mono    │
 │  vaarthai_sidecar.datastore  SQLite + WAV logging      │
 └────────────────────────────────────────────────────────┘
@@ -44,7 +44,7 @@ Hook events cross into Qt via a `Signal(bool)` — never touch Qt from the hook 
 |---|---|---|
 | Hotkey capture | Low-level keyboard hook (ctypes) | RegisterHotKey can't bind bare Right Ctrl and spams key-repeat; the LL hook is what Discord uses |
 | Fullscreen detection | `SHQueryUserNotificationState` | Rect-vs-monitor checks wrongly fire for maximized windows → app felt dead ("mic not working" bug) |
-| Model | large-v3 int8, always `task=translate` | Unchanged from Phase 1; English out for EN/TA/Tanglish in |
+| Model | whisper-large-v3 fp16 (torch+transformers), always `task=translate` | SAC blocks ctranslate2's unsigned DLL; torch DLLs pass. English out for EN/TA/Tanglish in |
 | Injection | SendInput unicode events, small chunks | Works app-agnostically incl. non-ASCII; no clipboard clobber |
 | UI | Native Qt painting + acrylic composition | No web stack; glass look survives without WebView |
 

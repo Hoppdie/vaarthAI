@@ -282,7 +282,7 @@ class KeyChip(QPushButton):
 # ---------- main window ----------
 
 PILL_W, PILL_H, MARGIN = 300, 48, 10
-SETTINGS_H = 178
+SETTINGS_H = 216
 
 
 class GlassWindow(QWidget):
@@ -290,6 +290,7 @@ class GlassWindow(QWidget):
     pause_toggled = Signal()
     bind_requested = Signal()
     autopause_toggled = Signal(bool)
+    quit_requested = Signal()
 
     def __init__(self):
         super().__init__()
@@ -387,6 +388,17 @@ class GlassWindow(QWidget):
         )
         self.pause_btn.clicked.connect(self.pause_toggled.emit)
         row("Dictation", self.pause_btn)
+
+        self.quit_btn = QPushButton("Quit VaarthAI")
+        self.quit_btn.setCursor(Qt.PointingHandCursor)
+        self.quit_btn.setFont(QFont(FONT_FAMILY, 9))
+        self.quit_btn.setStyleSheet(
+            "QPushButton { color: #ff453a; border: 1px solid rgba(255,69,58,0.35);"
+            " border-radius: 12px; padding: 4px 14px; background: rgba(255,69,58,0.10); }"
+            "QPushButton:hover { background: rgba(255,69,58,0.22); }"
+        )
+        self.quit_btn.clicked.connect(self.quit_requested.emit)
+        row("Close the app", self.quit_btn)
 
         v.addSpacing(4)
         self.hint = QLabel("Hold to talk · double-tap for hands-free")

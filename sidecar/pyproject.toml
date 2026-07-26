@@ -4,12 +4,16 @@ version = "0.1.0"
 description = "VaarthAI transcription engine: faster-whisper large-v3 on CUDA, EN/TA/Tanglish -> English"
 requires-python = ">=3.12"
 dependencies = [
-    "faster-whisper>=1.1.0",
+    # torch is installed separately with the CUDA index (see CLAUDE.md):
+    #   pip install torch --index-url https://download.pytorch.org/whl/cu129
+    # SAC note: faster-whisper/ctranslate2 is BANNED here — Smart App Control
+    # blocks its unsigned DLL. torch + transformers DLLs pass.
+    "transformers>=5",
+    "safetensors",
+    "accelerate",
     "sounddevice>=0.5",
     "numpy>=1.26",
-    # CUDA runtime libs for ctranslate2 on Windows (no system CUDA install needed)
-    "nvidia-cublas-cu12",
-    "nvidia-cudnn-cu12>=9",
+    "PySide6>=6.7",
 ]
 
 [project.scripts]

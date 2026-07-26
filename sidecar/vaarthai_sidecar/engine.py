@@ -1,21 +1,33 @@
-"""Whisper engine: loads faster-whisper once, transcribes 16kHz mono float32 audio.
+"""Whisper engine v3: PyTorch + transformers (SAC-safe stack).
 
-Always runs task="translate": English text out for English, Tamil, or Tanglish input.
+History: v1/v2 used faster-whisper (CTranslate2). Windows Smart App Control
+began blocking ctranslate2.dll (unsigned); torch + transformers DLLs pass.
+Always task="translate": English text out for English/Tamil/Tanglish input.
+
+API is unchanged from v2 — Engine(model_size, device) / .transcribe(audio)
+returning TranscriptionResult — so controller, CLI and datastore need no edits.
 """
 
+import math
 import time
+import warnings
 from dataclasses import dataclass
 
 import numpy as np
 
-from .cuda_paths import register_nvidia_dlls, stub_av_if_blocked
-
-register_nvidia_dlls()
-stub_av_if_blocked()
-
-from faster_whisper import WhisperModel  # noqa: E402
-
 SAMPLE_RATE = 16_000
+
+# Model ids: keep accepting the old short names.
+_MODEL_IDS = {
+    "large-v3": "openai/whisper-large-v3",
+    "large-v3-turbo": "openai/whisper-large-v3-turbo",
+    "medium": "openai/whisper-medium",
+    "small": "openai/whisper-small",
+}
+
+# Below this RMS the clip is treated as silence (replaces faster-whisper's VAD
+# for hallucination control; recording start/stop is already user-controlled).
+SILENCE_RMS = 0.0035
 
 
 @dataclass
@@ -25,63 +37,107 @@ class TranscriptionResult:
     latency_ms: int
     language: str
     language_probability: float
-    confidence: float | None  # exp(mean avg_logprob) across segments, ~0..1
+    confidence: float | None  # exp(mean logprob) of generated tokens, ~0..1
     language_probs: dict | None  # top-5 {lang: prob}
 
 
 class Engine:
     def __init__(self, model_size: str = "large-v3", device: str = "auto"):
+        import torch
+        from transformers import WhisperForConditionalGeneration, WhisperProcessor
+
+        warnings.filterwarnings("ignore", category=UserWarning)
         self.model_size = model_size
+        model_id = _MODEL_IDS.get(model_size, model_size)
         t0 = time.perf_counter()
-        if device in ("auto", "cuda"):
-            try:
-                self.model = WhisperModel(model_size, device="cuda", compute_type="int8_float16")
-                self.device = "cuda"
-            except Exception as e:
-                if device == "cuda":
-                    raise
-                print(f"[engine] CUDA unavailable ({e.__class__.__name__}: {e}); falling back to CPU int8")
-                self.model = WhisperModel(model_size, device="cpu", compute_type="int8")
-                self.device = "cpu"
-        else:
-            self.model = WhisperModel(model_size, device="cpu", compute_type="int8")
-            self.device = "cpu"
-        # First inference triggers CUDA kernel autotune (~20s cold); warm up now
-        # so the first real utterance is fast.
-        list(self.model.transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32), task="translate")[0])
+
+        want_cuda = device in ("auto", "cuda")
+        self.device = "cuda" if (want_cuda and torch.cuda.is_available()) else "cpu"
+        if device == "cuda" and self.device != "cuda":
+            raise RuntimeError("CUDA requested but not available")
+        self.dtype = torch.float16 if self.device == "cuda" else torch.float32
+
+        self.processor = WhisperProcessor.from_pretrained(model_id)
+        self.model = WhisperForConditionalGeneration.from_pretrained(
+            model_id, dtype=self.dtype, low_cpu_mem_usage=True
+        ).to(self.device)
+        self.model.eval()
+
+        self._torch = torch
+        # language-token ids for detection (e.g. "<|ta|>" -> id)
+        tok = self.processor.tokenizer
+        self._lang_tokens = {
+            t[2:-2]: i
+            for t, i in tok.get_added_vocab().items()
+            if len(t) in (6, 7) and t.startswith("<|") and t.endswith("|>")
+            and t[2:-2].isalpha() and len(t[2:-2]) in (2, 3)
+        }
+
+        # Warm up CUDA kernels so the first real utterance is fast.
+        self.transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32))
         self.load_s = time.perf_counter() - t0
+
+    def _detect_language(self, enc) -> tuple[str, float, dict]:
+        """One decoder step from SOT; softmax over language tokens."""
+        torch = self._torch
+        sot = self.processor.tokenizer.convert_tokens_to_ids("<|startoftranscript|>")
+        ids = torch.tensor([[sot]], device=self.device)
+        with torch.no_grad():
+            logits = self.model(
+                encoder_outputs=enc, decoder_input_ids=ids
+            ).logits[0, -1]
+        lang_ids = torch.tensor(list(self._lang_tokens.values()), device=self.device)
+        probs = logits[lang_ids].softmax(dim=-1)
+        names = list(self._lang_tokens.keys())
+        top = probs.argsort(descending=True)[:5]
+        dist = {names[i]: round(float(probs[i]), 3) for i in top}
+        best = int(top[0])
+        return names[best], float(probs[best]), dist
 
     def transcribe(self, audio: np.ndarray) -> TranscriptionResult:
         """audio: mono float32 in [-1, 1] at 16kHz."""
+        torch = self._torch
         t0 = time.perf_counter()
-        segments, info = self.model.transcribe(
-            audio,
-            task="translate",
-            beam_size=5,
-            vad_filter=True,  # laptop mic: trim silence/fan noise around speech
-            vad_parameters={"min_silence_duration_ms": 400},
-            condition_on_previous_text=False,
-        )
-        seg_list = list(segments)
-        text = " ".join(seg.text.strip() for seg in seg_list).strip()
-        latency_ms = int((time.perf_counter() - t0) * 1000)
-        confidence = None
-        if seg_list:
-            import math
+        duration_s = len(audio) / SAMPLE_RATE
 
-            confidence = round(
-                math.exp(sum(s.avg_logprob for s in seg_list) / len(seg_list)), 3
-            )
-        lang_probs = None
-        if info.all_language_probs:
-            top = sorted(info.all_language_probs, key=lambda x: -x[1])[:5]
-            lang_probs = {lang: round(p, 3) for lang, p in top}
+        rms = float(np.sqrt(np.mean(audio**2))) if len(audio) else 0.0
+        if rms < SILENCE_RMS:
+            return TranscriptionResult("", duration_s, 0, "silence", 1.0, None, None)
+
+        feats = self.processor(
+            audio, sampling_rate=SAMPLE_RATE, return_tensors="pt"
+        ).input_features.to(self.device, self.dtype)
+
+        gen_kwargs = dict(
+            task="translate",
+            num_beams=5,
+            output_scores=True,
+            return_dict_in_generate=True,
+        )
+        with torch.no_grad():
+            enc = self.model.get_encoder()(feats, return_dict=True)
+            language, lang_p, lang_probs = self._detect_language(enc)
+            try:
+                out = self.model.generate(encoder_outputs=enc, **gen_kwargs)
+            except (TypeError, KeyError, ValueError):
+                # some transformers versions can't generate from encoder_outputs
+                out = self.model.generate(feats, **gen_kwargs)
+
+        text = self.processor.batch_decode(
+            out.sequences, skip_special_tokens=True
+        )[0].strip()
+
+        confidence = None
+        if out.sequences_scores is not None:
+            # beam search: sequences_scores is length-normalized logprob
+            confidence = round(math.exp(float(out.sequences_scores[0])), 3)
+
         return TranscriptionResult(
             text=text,
-            duration_s=len(audio) / SAMPLE_RATE,
-            latency_ms=latency_ms,
-            language=info.language,
-            language_probability=info.language_probability,
+            duration_s=duration_s,
+            latency_ms=int((time.perf_counter() - t0) * 1000),
+            language=language,
+            language_probability=round(lang_p, 3),
             confidence=confidence,
             language_probs=lang_probs,
         )

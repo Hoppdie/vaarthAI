@@ -5,6 +5,7 @@ Everything stays local under <repo>/data/. Logging can be disabled via settings.
 
 import json
 import sqlite3
+import threading
 import time
 import wave
 from pathlib import Path
@@ -37,9 +38,13 @@ class DataStore:
         self.data_dir = Path(data_dir)
         self.audio_dir = self.data_dir / "audio"
         self.audio_dir.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(self.data_dir / "vaarthai.db")
-        self.db.executescript(SCHEMA)
-        self.db.commit()
+        # App calls come from several threads (engine-load, transcribe, Qt main);
+        # serialize with a lock instead of per-thread connections.
+        self.db = sqlite3.connect(self.data_dir / "vaarthai.db", check_same_thread=False)
+        self._lock = threading.Lock()
+        with self._lock:
+            self.db.executescript(SCHEMA)
+            self.db.commit()
 
     def log(
         self,
@@ -61,38 +66,41 @@ class DataStore:
             wf.setsampwidth(2)
             wf.setframerate(sample_rate)
             wf.writeframes(pcm.tobytes())
-        self.db.execute(
-            "INSERT INTO utterances (id, timestamp, audio_path, raw_transcript, confidence,"
-            " language, language_probs, latency_ms, duration_s, model_version)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (
-                utterance_id,
-                time.time(),
-                str(wav_path.relative_to(self.data_dir)),
-                text,
-                confidence,
-                language,
-                json.dumps(language_probs) if language_probs else None,
-                latency_ms,
-                round(duration_s, 2),
-                model_version,
-            ),
-        )
-        self.db.commit()
+        with self._lock:
+            self.db.execute(
+                "INSERT INTO utterances (id, timestamp, audio_path, raw_transcript, confidence,"
+                " language, language_probs, latency_ms, duration_s, model_version)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    utterance_id,
+                    time.time(),
+                    str(wav_path.relative_to(self.data_dir)),
+                    text,
+                    confidence,
+                    language,
+                    json.dumps(language_probs) if language_probs else None,
+                    latency_ms,
+                    round(duration_s, 2),
+                    model_version,
+                ),
+            )
+            self.db.commit()
 
     def flag(self, utterance_id: str, corrected_text: str | None = None) -> bool:
-        cur = self.db.execute(
-            "UPDATE utterances SET flagged=1, corrected_transcript=COALESCE(?, corrected_transcript),"
-            " edited=CASE WHEN ? IS NULL THEN edited ELSE 1 END WHERE id=?",
-            (corrected_text, corrected_text, utterance_id),
-        )
-        self.db.commit()
-        return cur.rowcount > 0
+        with self._lock:
+            cur = self.db.execute(
+                "UPDATE utterances SET flagged=1, corrected_transcript=COALESCE(?, corrected_transcript),"
+                " edited=CASE WHEN ? IS NULL THEN edited ELSE 1 END WHERE id=?",
+                (corrected_text, corrected_text, utterance_id),
+            )
+            self.db.commit()
+            return cur.rowcount > 0
 
     def stats(self) -> dict:
-        row = self.db.execute(
-            "SELECT COUNT(*), COALESCE(SUM(duration_s),0), SUM(flagged), SUM(edited) FROM utterances"
-        ).fetchone()
+        with self._lock:
+            row = self.db.execute(
+                "SELECT COUNT(*), COALESCE(SUM(duration_s),0), SUM(flagged), SUM(edited) FROM utterances"
+            ).fetchone()
         return {
             "utterances": row[0],
             "audio_hours": round(row[1] / 3600, 2),

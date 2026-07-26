@@ -21,6 +21,14 @@ def prettify(code: str) -> str:
 
 
 def main() -> None:
+    # Single-instance guard: a second launch exits instead of stacking widgets.
+    import ctypes
+
+    ctypes.windll.kernel32.CreateMutexW(None, False, "VaarthAI-single-instance")
+    if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+        print("VaarthAI is already running (check the tray).")
+        sys.exit(0)
+
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     app.setApplicationName("VaarthAI")
@@ -42,17 +50,20 @@ def main() -> None:
     binding_state = {"capturing": False}
     hook = KeyboardHook(cfg.hotkey, on_hotkey=ctl.on_hotkey)
 
-    def on_captured(binding: str) -> None:
+    # Hook thread -> Qt thread via signal (QTimer.singleShot from a foreign
+    # thread never fires — that bug made rebinding appear dead).
+    def on_captured_hookthread(binding: str) -> None:
+        ctl.hotkey_captured.emit(binding)
+
+    def on_captured_mainthread(binding: str) -> None:
         binding_state["capturing"] = False
         if hook.rebind(binding):
             cfg.hotkey = binding
             cfg.save()
-        # marshal UI update onto the Qt thread
-        from PySide6.QtCore import QTimer
+        win.set_hotkey_label(prettify(cfg.hotkey))
 
-        QTimer.singleShot(0, lambda: win.set_hotkey_label(prettify(cfg.hotkey)))
-
-    hook._on_captured = on_captured
+    ctl.hotkey_captured.connect(on_captured_mainthread)
+    hook._on_captured = on_captured_hookthread
     hook.start()
 
     # ---- widget -> controller ----
