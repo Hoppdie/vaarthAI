@@ -11,8 +11,8 @@ from PySide6.QtCore import (Qt, QEasingCurve, QPoint, QPropertyAnimation, QRectF
                             QTimer, Property, Signal)
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QLinearGradient, QPainter,
                            QPainterPath, QPen)
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QFrame, QGraphicsDropShadowEffect, QHBoxLayout,
+                               QLabel, QPushButton, QVBoxLayout, QWidget)
 
 # ---------- palette ----------
 TEXT_HI = QColor(255, 255, 255, 235)
@@ -45,6 +45,53 @@ def apply_acrylic(hwnd: int, tint: int = 0x66140A0A) -> None:
 
 
 # ---------- pieces ----------
+
+class GlassFrame(QFrame):
+    """Apple-style glass card: layered gradient, specular top bevel,
+    hairline border. Sits on the window's acrylic blur-behind."""
+
+    def __init__(self, radius: int, parent=None):
+        super().__init__(parent)
+        self.radius = radius
+        self.glow = QColor(0, 0, 0, 0)  # optional accent ring (recording)
+        shadow = QGraphicsDropShadowEffect(self)
+        shadow.setBlurRadius(28)
+        shadow.setOffset(0, 6)
+        shadow.setColor(QColor(0, 0, 0, 110))
+        self.setGraphicsEffect(shadow)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        path = QPainterPath()
+        path.addRoundedRect(r, self.radius, self.radius)
+
+        # glass body: brighter at top, near-clear at bottom
+        g = QLinearGradient(r.topLeft(), r.bottomLeft())
+        g.setColorAt(0.0, QColor(255, 255, 255, 34))
+        g.setColorAt(0.45, QColor(255, 255, 255, 14))
+        g.setColorAt(1.0, QColor(255, 255, 255, 8))
+        p.fillPath(path, g)
+
+        # specular bevel: bright 1px arc hugging the top inside edge
+        p.save()
+        p.setClipPath(path)
+        bevel = QLinearGradient(r.topLeft(), QRectF(r).bottomLeft())
+        bevel.setColorAt(0.0, QColor(255, 255, 255, 90))
+        bevel.setColorAt(0.12, QColor(255, 255, 255, 0))
+        p.setPen(Qt.NoPen)
+        p.fillRect(QRectF(r.left(), r.top(), r.width(), r.height() * 0.5), bevel)
+        p.restore()
+
+        # hairline border + optional glow ring
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(255, 255, 255, 42), 1))
+        p.drawPath(path)
+        if self.glow.alpha():
+            p.setPen(QPen(self.glow, 1.5))
+            p.drawPath(path)
+
 
 class Badge(QWidget):
     """Circular mic emblem; color/glow follows state."""
@@ -318,7 +365,7 @@ class GlassWindow(QWidget):
         root.setContentsMargins(MARGIN, MARGIN, MARGIN, MARGIN)
         root.setSpacing(8)
 
-        self.pill = QFrame(objectName="pill")
+        self.pill = GlassFrame(PILL_H // 2)
         self.pill.setFixedSize(PILL_W, PILL_H)
         pl = QHBoxLayout(self.pill)
         pl.setContentsMargins(10, 0, 8, 0)
@@ -348,7 +395,7 @@ class GlassWindow(QWidget):
         root.addWidget(self.pill)
 
         # settings panel
-        self.panel = QFrame(objectName="panel")
+        self.panel = GlassFrame(18)
         self.panel.setFixedWidth(PILL_W)
         v = QVBoxLayout(self.panel)
         v.setContentsMargins(16, 12, 16, 10)
@@ -418,15 +465,6 @@ class GlassWindow(QWidget):
         root.addWidget(self.panel)
         root.addStretch(1)
 
-        self.setStyleSheet(
-            "#pill, #panel {"
-            "  background: qlineargradient(x1:0 y1:0 x2:0 y2:1,"
-            "    stop:0 rgba(255,255,255,26), stop:1 rgba(255,255,255,10));"
-            "  border: 1px solid rgba(255,255,255,36);"
-            f"  border-radius: {PILL_H // 2}px;"
-            "}"
-            "#panel { border-radius: 18px; }"
-        )
 
     # ----- window plumbing -----
 
@@ -505,7 +543,10 @@ class GlassWindow(QWidget):
             self.label.setText("Starting engine…")
         elif state == "transcribing":
             self.label.setText("Transcribing…")
-        self.pill.setProperty("recording", recording)
+        glow = QColor(REC)
+        glow.setAlpha(120 if recording else 0)
+        self.pill.glow = glow
+        self.pill.update()
         self.setWindowOpacity(0.55 if self.paused and state == "idle" else 1.0)
 
     def show_result(self, text: str, confidence: float):

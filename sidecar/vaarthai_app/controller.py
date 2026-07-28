@@ -12,6 +12,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from . import fullscreen, inject
+from .glossary import Glossary
 from .settings import Settings
 
 
@@ -38,6 +39,7 @@ class Controller(QObject):
         self.paused = False
         self.fs_paused = False
         self.latched = False
+        self.glossary = Glossary()
         self._last_press: float | None = None
         self._press_started: float | None = None
         self._last_utterance_id: str | None = None
@@ -174,10 +176,13 @@ class Controller(QObject):
             self.error.emit(f"transcribe failed: {e}")
             self.state_changed.emit("error")
             return
+        final_text = self.glossary.apply(r.text) if r.text else r.text
         if r.text:
             self._last_utterance_id = str(uuid.uuid4())
             if self.store:
                 try:
+                    # raw model output goes to the DB (training data must stay
+                    # unpolluted by glossary rewrites)
                     self.store.log(
                         self._last_utterance_id, audio, SAMPLE_RATE, r.text,
                         r.confidence, r.language, r.language_probs,
@@ -186,10 +191,10 @@ class Controller(QObject):
                 except Exception:
                     pass
             try:
-                inject.type_text(r.text + " ")
+                inject.type_text(final_text + " ")
             except Exception as e:
                 self.error.emit(f"typing failed: {e}")
-        self.result.emit(r.text, r.confidence if r.confidence is not None else -1.0)
+        self.result.emit(final_text, r.confidence if r.confidence is not None else -1.0)
         self.state_changed.emit("done")
 
     # ---------- pause / flag ----------
