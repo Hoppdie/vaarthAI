@@ -76,6 +76,8 @@ def main() -> None:
         hook.capture_next()
 
     win.bind_requested.connect(start_capture)
+    win.bind_cancelled.connect(hook.cancel_capture)
+    win.quit_requested.connect(app.quit)
     win.set_hotkey_label(prettify(cfg.hotkey))
     win.autopause.set_checked(cfg.auto_pause_fullscreen)
 

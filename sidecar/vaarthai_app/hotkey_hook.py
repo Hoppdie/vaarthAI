@@ -1,8 +1,14 @@
-"""Global hotkey via WH_KEYBOARD_LL (ctypes). Port of the Rust hook.
+"""Global hotkey via Raw Input (WM_INPUT) — replaces the WH_KEYBOARD_LL hook.
 
-True key-down/key-up for any key including bare modifiers (Right Ctrl),
-left/right distinction, auto-repeat filtering, and capture mode for
-Discord-style rebinding. Runs its own thread with a Win32 message loop.
+Why: a low-level hook sits IN the system input path; when Python can't service
+it instantly (GIL held during model load/transcribe) every keystroke on the
+machine stalls, and a stuck capture flag could swallow all typing system-wide.
+Raw Input only OBSERVES the keyboard on a message-only window: it cannot
+delay, block, or eat anyone's keystrokes, ever.
+
+Tradeoff: capture-for-rebind can't suppress the pressed key (harmless).
+Public API is unchanged: KeyboardHook(binding, on_hotkey, on_captured),
+start()/rebind()/capture_next()/cancel_capture(), parse_binding().
 """
 
 import ctypes
@@ -11,9 +17,14 @@ import threading
 
 user32 = ctypes.windll.user32
 
-WH_KEYBOARD_LL = 13
-WM_KEYDOWN, WM_KEYUP = 0x0100, 0x0101
-WM_SYSKEYDOWN, WM_SYSKEYUP = 0x0104, 0x0105
+WM_INPUT = 0x00FF
+RIM_TYPEKEYBOARD = 1
+RI_KEY_BREAK = 0x01
+RI_KEY_E0 = 0x02
+RIDEV_INPUTSINK = 0x00000100
+RID_INPUT = 0x10000003
+HWND_MESSAGE = -3
+VK_PACKET = 0xE7
 
 MOD_CTRL, MOD_ALT, MOD_SHIFT = 1, 2, 4
 
@@ -54,22 +65,62 @@ def _mods_down() -> int:
     return (MOD_CTRL * down(0x11)) | (MOD_ALT * down(0x12)) | (MOD_SHIFT * down(0x10))
 
 
+# ---- raw input structures ----
+
+class RAWINPUTDEVICE(ctypes.Structure):
+    _fields_ = [("usUsagePage", wt.USHORT), ("usUsage", wt.USHORT),
+                ("dwFlags", wt.DWORD), ("hwndTarget", wt.HWND)]
+
+
+class RAWINPUTHEADER(ctypes.Structure):
+    _fields_ = [("dwType", wt.DWORD), ("dwSize", wt.DWORD),
+                ("hDevice", wt.HANDLE), ("wParam", wt.WPARAM)]
+
+
+class RAWKEYBOARD(ctypes.Structure):
+    _fields_ = [("MakeCode", wt.USHORT), ("Flags", wt.USHORT),
+                ("Reserved", wt.USHORT), ("VKey", wt.USHORT),
+                ("Message", wt.UINT), ("ExtraInformation", wt.ULONG)]
+
+
+class RAWINPUT(ctypes.Structure):
+    _fields_ = [("header", RAWINPUTHEADER), ("keyboard", RAWKEYBOARD)]
+
+
+WNDPROC = ctypes.WINFUNCTYPE(wt.LPARAM, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
+
+
+class WNDCLASSW(ctypes.Structure):
+    _fields_ = [
+        ("style", wt.UINT), ("lpfnWndProc", WNDPROC), ("cbClsExtra", ctypes.c_int),
+        ("cbWndExtra", ctypes.c_int), ("hInstance", wt.HINSTANCE), ("hIcon", wt.HANDLE),
+        ("hCursor", wt.HANDLE), ("hbrBackground", wt.HANDLE),
+        ("lpszMenuName", wt.LPCWSTR), ("lpszClassName", wt.LPCWSTR),
+    ]
+
+
+def _normalize_vk(vk: int, flags: int, make_code: int) -> int:
+    """Map generic VKs to sided ones (Right Ctrl vs Left Ctrl, etc.)."""
+    e0 = bool(flags & RI_KEY_E0)
+    if vk == 0x11:  # VK_CONTROL
+        return 0xA3 if e0 else 0xA2
+    if vk == 0x12:  # VK_MENU
+        return 0xA5 if e0 else 0xA4
+    if vk == 0x10:  # VK_SHIFT
+        return 0xA1 if make_code == 0x36 else 0xA0
+    return vk
+
+
 class KeyboardHook:
-    """on_hotkey(pressed: bool) fires on the hook thread — marshal to Qt yourself."""
+    """on_hotkey(pressed: bool) fires on the raw-input thread — marshal to Qt yourself."""
 
     def __init__(self, binding: str, on_hotkey, on_captured=None):
-        parsed = parse_binding(binding)
-        if not parsed:
-            parsed = (0xA3, 0)  # fall back to Right Ctrl
-        self._vk, self._mods = parsed
+        self._vk, self._mods = parse_binding(binding) or (0xA3, 0)
         self._on_hotkey = on_hotkey
         self._on_captured = on_captured
         self._held = False
         self._capturing = False
-        self._hook = None
-        # keep a reference so the C callback is never garbage-collected
-        HOOKPROC = ctypes.CFUNCTYPE(wt.LPARAM, ctypes.c_int, wt.WPARAM, wt.LPARAM)
-        self._proc = HOOKPROC(self._hook_proc)
+        self._proc_ref = None  # keep WNDPROC alive
 
     def rebind(self, binding: str) -> bool:
         parsed = parse_binding(binding)
@@ -92,46 +143,76 @@ class KeyboardHook:
         if vk in MODIFIER_VKS:
             return name
         held = _mods_down()
-        parts = []
-        if held & MOD_CTRL:
-            parts.append("Ctrl")
-        if held & MOD_ALT:
-            parts.append("Alt")
-        if held & MOD_SHIFT:
-            parts.append("Shift")
+        parts = [p for m, p in ((MOD_CTRL, "Ctrl"), (MOD_ALT, "Alt"), (MOD_SHIFT, "Shift")) if held & m]
         parts.append(name)
         return "+".join(parts)
 
-    def _hook_proc(self, code, wparam, lparam):
-        if code >= 0:
-            vk = ctypes.cast(lparam, ctypes.POINTER(wt.DWORD))[0]
-            is_down = wparam in (WM_KEYDOWN, WM_SYSKEYDOWN)
-            is_up = wparam in (WM_KEYUP, WM_SYSKEYUP)
-
+    def _on_key(self, vk: int, is_down: bool) -> None:
+        try:
+            if vk == VK_PACKET:  # our own injected unicode events
+                return
             if self._capturing and is_down:
                 binding = self._capture_binding(vk)
                 if binding:
                     self._capturing = False
                     if self._on_captured:
                         self._on_captured(binding)
-                    return 1  # swallow the captured press
-
+                return
             if vk == self._vk:
                 if is_down and (_mods_down() & self._mods) == self._mods:
                     if not self._held:
                         self._held = True
                         self._on_hotkey(True)
-                elif is_up and self._held:
+                elif not is_down and self._held:
                     self._held = False
                     self._on_hotkey(False)
-        return user32.CallNextHookEx(None, code, wparam, lparam)
+        except Exception:
+            # never let an exception poison the input thread
+            self._capturing = False
+
+    def _wnd_proc(self, hwnd, msg, wparam, lparam):
+        if msg == WM_INPUT:
+            size = wt.UINT(ctypes.sizeof(RAWINPUT))
+            raw = RAWINPUT()
+            got = user32.GetRawInputData(
+                lparam, RID_INPUT, ctypes.byref(raw), ctypes.byref(size),
+                ctypes.sizeof(RAWINPUTHEADER),
+            )
+            if got and got != 0xFFFFFFFF and raw.header.dwType == RIM_TYPEKEYBOARD:
+                kb = raw.keyboard
+                if kb.VKey not in (0, 0xFF):
+                    vk = _normalize_vk(kb.VKey, kb.Flags, kb.MakeCode)
+                    self._on_key(vk, not (kb.Flags & RI_KEY_BREAK))
+        return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
 
     def start(self) -> None:
-        threading.Thread(target=self._run, daemon=True, name="kbd-hook").start()
+        threading.Thread(target=self._run, daemon=True, name="rawinput").start()
 
     def _run(self) -> None:
-        self._hook = user32.SetWindowsHookExW(WH_KEYBOARD_LL, self._proc, None, 0)
-        if not self._hook:
+        # explicit 64-bit-safe signatures (default int conversion truncates handles)
+        kernel32 = ctypes.windll.kernel32
+        kernel32.GetModuleHandleW.restype = wt.HINSTANCE
+        user32.CreateWindowExW.restype = wt.HWND
+        user32.CreateWindowExW.argtypes = [
+            wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD,
+            ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            wt.HWND, wt.HMENU, wt.HINSTANCE, wt.LPVOID,
+        ]
+        user32.DefWindowProcW.restype = wt.LPARAM
+        user32.DefWindowProcW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+
+        self._proc_ref = WNDPROC(self._wnd_proc)
+        cls = WNDCLASSW()
+        cls.lpfnWndProc = self._proc_ref
+        cls.lpszClassName = "VaarthAIRawInput"
+        cls.hInstance = kernel32.GetModuleHandleW(None)
+        user32.RegisterClassW(ctypes.byref(cls))
+        hwnd = user32.CreateWindowExW(
+            0, cls.lpszClassName, None, 0, 0, 0, 0, 0,
+            wt.HWND(HWND_MESSAGE), None, cls.hInstance, None,
+        )
+        rid = RAWINPUTDEVICE(0x01, 0x06, RIDEV_INPUTSINK, hwnd)  # generic keyboard
+        if not user32.RegisterRawInputDevices(ctypes.byref(rid), 1, ctypes.sizeof(rid)):
             return
         msg = wt.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:

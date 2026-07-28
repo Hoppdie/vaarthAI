@@ -289,13 +289,17 @@ class GlassWindow(QWidget):
     flag_clicked = Signal()
     pause_toggled = Signal()
     bind_requested = Signal()
+    bind_cancelled = Signal()
     autopause_toggled = Signal(bool)
     quit_requested = Signal()
 
     def __init__(self):
         super().__init__()
+        # WindowDoesNotAcceptFocus -> WS_EX_NOACTIVATE: clicking the widget must
+        # never move focus away from the app the user is dictating into.
         self.setWindowFlags(
             Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+            | Qt.WindowDoesNotAcceptFocus
         )
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
@@ -451,6 +455,11 @@ class GlassWindow(QWidget):
             self._expand()
             self.panel.show()
         else:
+            # closing the panel must always disarm a pending key capture
+            if self.keychip.listening:
+                self.keychip.set_listening(False)
+                self.keychip.setText(self._hotkey_label)
+                self.bind_cancelled.emit()
             self.panel.hide()
             self._collapse()
 
@@ -542,6 +551,7 @@ class GlassWindow(QWidget):
         if self.keychip.listening:
             self.keychip.set_listening(False)
             self.keychip.setText(self._hotkey_label)
+            self.bind_cancelled.emit()
         else:
             self.keychip.set_listening(True)
             self.keychip.setText("press any key…")
