@@ -8,27 +8,29 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout
 
-from .widget import FONT_FAMILY, GlassFrame, apply_acrylic
+from .glass import FONT_FAMILY, RADIUS_SURFACE, SHADOW_BLUR, SHADOW_OFFSET_Y, GlassFrame, GlassHost
 
 
 _FIELD_QSS = (
     "QLineEdit { color: rgba(255,255,255,0.92); background: rgba(255,255,255,0.08);"
-    " border: 1px solid rgba(255,255,255,0.16); border-radius: 9px; padding: 7px 10px;"
+    " border: 1px solid rgba(255,255,255,0.16); border-radius: 8px; padding: 7px 10px;"
     " selection-background-color: rgba(255,69,58,0.55); }"
     "QLineEdit:focus { border-color: rgba(255,255,255,0.38); }"
 )
 
 
-class CorrectionDialog(GlassFrame):
+class CorrectionDialog(GlassHost):
     saved = Signal(str, str)  # heard, corrected
 
     def __init__(self):
-        super().__init__(radius=16)
-        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setFixedWidth(340)
+        super().__init__(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setFixedWidth(340 + 2 * SHADOW_BLUR)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(SHADOW_BLUR, SHADOW_BLUR, SHADOW_BLUR, SHADOW_BLUR + SHADOW_OFFSET_Y)
+        card = GlassFrame(RADIUS_SURFACE, "thick")  # text-dense overlay -> thick tier
+        outer.addWidget(card)
 
-        v = QVBoxLayout(self)
+        v = QVBoxLayout(card)
         v.setContentsMargins(16, 14, 16, 14)
         v.setSpacing(8)
 
@@ -91,10 +93,6 @@ class CorrectionDialog(GlassFrame):
         self.raise_()
         self.activateWindow()
         self.correct.setFocus()
-
-    def showEvent(self, e):
-        super().showEvent(e)
-        apply_acrylic(self.winId())
 
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Escape:

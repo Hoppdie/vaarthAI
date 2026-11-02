@@ -1,343 +1,49 @@
-"""The glass pill widget + settings panel. Apple-grade dark glass, native Qt.
+"""The floating dictation pill + settings panel, in Liquid Glass.
 
-Real acrylic blur-behind comes from SetWindowCompositionAttribute; everything
-else is painted. No web tech, no emoji glyphs — drawn icons only.
+Layer map (liquid-glass skill): the pill is the one persistent floating
+control -> regular glass. The settings panel is contextual, text-dense and
+grows out of the pill -> thick glass. Everything inside them (buttons,
+switch, keycap, badge) is a fill, never a second glass layer. Material
+rendering lives in glass.py, painted controls in controls.py.
 """
 
-import ctypes
-import math
-import time
+from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics
+from PySide6.QtWidgets import (QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton,
+                               QVBoxLayout)
 
-from PySide6.QtCore import (Qt, QEasingCurve, QPoint, QPropertyAnimation, QRectF,
-                            QTimer, Property, Signal)
-from PySide6.QtGui import (QColor, QFont, QFontMetrics, QLinearGradient, QPainter,
-                           QPainterPath, QPen)
-from PySide6.QtWidgets import (QFrame, QGraphicsDropShadowEffect, QHBoxLayout,
-                               QLabel, QPushButton, QVBoxLayout, QWidget)
+from .controls import REC, Badge, IconButton, KeyChip, Switch, Waveform
+from .glass import FONT_FAMILY, RADIUS_SURFACE, SHADOW_BLUR, SHADOW_OFFSET_Y, GlassFrame, GlassHost
 
-# ---------- palette ----------
-TEXT_HI = QColor(255, 255, 255, 235)
-TEXT_MID = QColor(255, 255, 255, 153)
-TEXT_LOW = QColor(255, 255, 255, 97)
-HAIRLINE = QColor(255, 255, 255, 36)
-FILL = QColor(255, 255, 255, 18)
-REC = QColor(255, 69, 58)
-OK = QColor(48, 209, 88)
-WARN = QColor(255, 214, 10)
+PILL_W, PILL_H = 300, 48
+MARGIN = SHADOW_BLUR                       # room for the shadow around the surfaces
+MARGIN_BOTTOM = SHADOW_BLUR + SHADOW_OFFSET_Y
+GAP = 10                                   # pill <-> panel
+SCREEN_INSET = 18                          # pill distance from the work-area bottom
+_QWIDGETSIZE_MAX = (1 << 24) - 1
 
-FONT_FAMILY = "Segoe UI Variable Text"
+_LABEL_MUTED = "color: rgba(255,255,255,0.80); background: transparent;"
+_LABEL_HI = "color: rgba(255,255,255,0.95); background: transparent;"
+_CAPTION = "color: rgba(255,255,255,0.55); background: transparent;"
 
 
-def apply_acrylic(hwnd: int, tint: int = 0x66140A0A) -> None:
-    """ACCENT_ENABLE_ACRYLICBLURBEHIND via SetWindowCompositionAttribute."""
-
-    class ACCENT_POLICY(ctypes.Structure):
-        _fields_ = [("AccentState", ctypes.c_int), ("AccentFlags", ctypes.c_int),
-                    ("GradientColor", ctypes.c_uint), ("AnimationId", ctypes.c_int)]
-
-    class WINCOMPATTRDATA(ctypes.Structure):
-        _fields_ = [("Attribute", ctypes.c_int), ("Data", ctypes.c_void_p),
-                    ("SizeOfData", ctypes.c_size_t)]
-
-    accent = ACCENT_POLICY(4, 2, tint, 0)  # 4 = acrylic blur behind
-    data = WINCOMPATTRDATA(19, ctypes.cast(ctypes.pointer(accent), ctypes.c_void_p),
-                           ctypes.sizeof(accent))
-    ctypes.windll.user32.SetWindowCompositionAttribute(int(hwnd), ctypes.byref(data))
-
-
-# ---------- pieces ----------
-
-class GlassFrame(QFrame):
-    """Apple-style glass card: layered gradient, specular top bevel,
-    hairline border. Sits on the window's acrylic blur-behind."""
-
-    def __init__(self, radius: int, parent=None):
-        super().__init__(parent)
-        self.radius = radius
-        self.glow = QColor(0, 0, 0, 0)  # optional accent ring (recording)
-        shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(28)
-        shadow.setOffset(0, 6)
-        shadow.setColor(QColor(0, 0, 0, 110))
-        self.setGraphicsEffect(shadow)
-
-    def paintEvent(self, _):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        path = QPainterPath()
-        path.addRoundedRect(r, self.radius, self.radius)
-
-        # glass body: brighter at top, near-clear at bottom
-        g = QLinearGradient(r.topLeft(), r.bottomLeft())
-        g.setColorAt(0.0, QColor(255, 255, 255, 34))
-        g.setColorAt(0.45, QColor(255, 255, 255, 14))
-        g.setColorAt(1.0, QColor(255, 255, 255, 8))
-        p.fillPath(path, g)
-
-        # specular bevel: bright 1px arc hugging the top inside edge
-        p.save()
-        p.setClipPath(path)
-        bevel = QLinearGradient(r.topLeft(), QRectF(r).bottomLeft())
-        bevel.setColorAt(0.0, QColor(255, 255, 255, 90))
-        bevel.setColorAt(0.12, QColor(255, 255, 255, 0))
-        p.setPen(Qt.NoPen)
-        p.fillRect(QRectF(r.left(), r.top(), r.width(), r.height() * 0.5), bevel)
-        p.restore()
-
-        # hairline border + optional glow ring
-        p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor(255, 255, 255, 42), 1))
-        p.drawPath(path)
-        if self.glow.alpha():
-            p.setPen(QPen(self.glow, 1.5))
-            p.drawPath(path)
+def _capsule_button(text: str, color: str, fill: str, border: str, hover: str) -> QPushButton:
+    b = QPushButton(text)
+    b.setCursor(Qt.PointingHandCursor)
+    b.setFont(QFont(FONT_FAMILY, 9))
+    # Qt drops a border-radius larger than half the height (square corners),
+    # so pin the height and keep the radius just under half of it
+    b.setFixedHeight(26)
+    b.setStyleSheet(
+        f"QPushButton {{ color: {color}; background: {fill}; border: 1px solid {border};"
+        " border-radius: 12px; padding: 0 14px; }"
+        f"QPushButton:hover {{ background: {hover}; }}"
+        "QPushButton:pressed { padding-top: 1px; }"
+    )
+    return b
 
 
-class Badge(QWidget):
-    """Circular mic emblem; color/glow follows state."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedSize(30, 30)
-        self.state = "loading"
-        self.latched = False
-        self._phase = 0.0
-        self._pulse = QTimer(self, timeout=self._tick)
-        self._pulse.start(50)
-
-    def _tick(self):
-        self._phase += 0.05
-        if self.state == "loading" or self.latched:
-            self.update()
-
-    def set_state(self, state: str):
-        self.state = state
-        self.update()
-
-    def paintEvent(self, _):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        r = QRectF(1, 1, 28, 28)
-
-        if self.state == "recording":
-            g = QLinearGradient(r.topLeft(), r.bottomRight())
-            g.setColorAt(0, QColor(255, 107, 94))
-            g.setColorAt(1, REC)
-            p.setBrush(g)
-            p.setPen(Qt.NoPen)
-        else:
-            p.setBrush(FILL)
-            p.setPen(QPen(HAIRLINE, 1))
-        p.drawEllipse(r)
-
-        color = {
-            "recording": QColor(255, 255, 255),
-            "done": OK,
-            "error": WARN,
-            "transcribing": TEXT_HI,
-        }.get(self.state, TEXT_MID)
-        if self.state == "loading":
-            alpha = 110 + int(90 * math.sin(self._phase * 2.8))
-            color = QColor(255, 255, 255, alpha)
-
-        # mic glyph
-        p.setPen(QPen(color, 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        p.setBrush(Qt.NoBrush)
-        cx = 15
-        p.drawRoundedRect(QRectF(cx - 3, 7, 6, 9), 3, 3)
-        path = QPainterPath()
-        path.moveTo(cx - 6, 13.5)
-        path.arcTo(QRectF(cx - 6, 8, 12, 11), 180, 180)
-        p.drawPath(path)
-        p.drawLine(cx, 19, cx, 22)
-
-        # latch ring
-        if self.latched:
-            k = 0.5 + 0.5 * math.sin(self._phase * 3.5)
-            ring = QColor(REC)
-            ring.setAlphaF(0.35 + 0.55 * k)
-            p.setPen(QPen(ring, 1.5))
-            p.drawEllipse(QRectF(-2, -2, 34, 34))
-
-
-class Waveform(QWidget):
-    """9 spring-smoothed bars driven by mic RMS."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedHeight(26)
-        self.setMinimumWidth(90)
-        self.n = 9
-        self.targets = [0.0] * self.n
-        self.heights = [5.0] * self.n
-        self._anim = QTimer(self, timeout=self._step)
-
-    def set_level(self, v: float):
-        mid = (self.n - 1) / 2
-        now = time.monotonic()
-        for i in range(self.n):
-            falloff = 1 - abs(i - mid) / (mid + 1.5)
-            wob = 0.75 + 0.5 * math.sin(i * 2.1 + now * 9)
-            self.targets[i] = max(5, min(24, 5 + v * 20 * falloff * wob))
-
-    def start(self):
-        self._anim.start(16)
-
-    def stop(self):
-        self._anim.stop()
-        self.targets = [5.0] * self.n
-        self.heights = [5.0] * self.n
-
-    def _step(self):
-        for i in range(self.n):
-            self.heights[i] += (self.targets[i] - self.heights[i]) * 0.35
-        self.update()
-
-    def paintEvent(self, _):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        w, gap = 3, 3
-        x0 = (self.width() - (self.n * w + (self.n - 1) * gap)) / 2
-        cy = self.height() / 2
-        for i, h in enumerate(self.heights):
-            g = QLinearGradient(0, cy - h / 2, 0, cy + h / 2)
-            g.setColorAt(0, QColor(255, 138, 128))
-            g.setColorAt(1, REC)
-            p.setBrush(g)
-            p.drawRoundedRect(QRectF(x0 + i * (w + gap), cy - h / 2, w, h), 1.5, 1.5)
-
-
-class IconButton(QPushButton):
-    """Ghost circular button with a painter-drawn icon ('dots' | 'flag')."""
-
-    def __init__(self, kind: str, parent=None):
-        super().__init__(parent)
-        self.kind = kind
-        self.setFixedSize(26, 26)
-        self.setCursor(Qt.PointingHandCursor)
-        self.setFlat(True)
-        self.active = False
-        self.setStyleSheet("QPushButton{border:none;background:transparent;}")
-
-    def paintEvent(self, _):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        if self.underMouse():
-            p.setBrush(QColor(255, 255, 255, 33))
-            p.setPen(Qt.NoPen)
-            p.drawEllipse(self.rect().adjusted(1, 1, -1, -1))
-        color = REC if self.active else (TEXT_HI if self.underMouse() else TEXT_LOW)
-        p.setPen(QPen(color, 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        c = self.rect().center()
-        if self.kind == "pen":
-            x, y = c.x() - 5, c.y() + 5
-            p.drawLine(x, y, x + 8, y - 8)          # shaft
-            p.drawLine(x + 8, y - 8, x + 10, y - 10)  # tip
-            p.drawLine(x, y, x - 1, y + 1)
-        elif self.kind == "dots":
-            p.setBrush(color)
-            for dx in (-5, 0, 5):
-                p.drawEllipse(QPoint(c.x() + dx, c.y()), 1, 1)
-        elif self.kind == "flag":
-            p.setBrush(color if self.active else Qt.NoBrush)
-            x, y = c.x() - 4, c.y() - 6
-            p.drawLine(x, y, x, y + 12)
-            path = QPainterPath()
-            path.moveTo(x, y)
-            path.lineTo(x + 9, y + 2.5)
-            path.lineTo(x, y + 5)
-            path.closeSubpath()
-            p.drawPath(path)
-
-
-class Switch(QWidget):
-    """iOS-style animated toggle."""
-
-    toggled = Signal(bool)
-
-    def __init__(self, checked=True, parent=None):
-        super().__init__(parent)
-        self.setFixedSize(36, 21)
-        self.setCursor(Qt.PointingHandCursor)
-        self._checked = checked
-        self._pos = 1.0 if checked else 0.0
-        self._anim = QPropertyAnimation(self, b"knob", self)
-        self._anim.setDuration(180)
-        self._anim.setEasingCurve(QEasingCurve.OutBack)
-
-    def get_knob(self):
-        return self._pos
-
-    def set_knob(self, v):
-        self._pos = v
-        self.update()
-
-    knob = Property(float, get_knob, set_knob)
-
-    def is_checked(self):
-        return self._checked
-
-    def set_checked(self, v: bool):
-        self._checked = v
-        self._anim.setEndValue(1.0 if v else 0.0)
-        self._anim.start()
-
-    def mousePressEvent(self, _):
-        self.set_checked(not self._checked)
-        self.toggled.emit(self._checked)
-
-    def paintEvent(self, _):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        track = QColor(OK) if self._checked else QColor(120, 120, 128, 82)
-        if not self._checked:
-            track.setAlpha(82)
-        p.setBrush(track)
-        p.setPen(Qt.NoPen)
-        p.drawRoundedRect(self.rect(), 10.5, 10.5)
-        x = 2 + self._pos * 15
-        p.setBrush(QColor(255, 255, 255))
-        p.drawEllipse(QRectF(x, 2, 17, 17))
-
-
-class KeyChip(QPushButton):
-    """Keycap-styled binding button."""
-
-    def __init__(self, text, parent=None):
-        super().__init__(text, parent)
-        self.setCursor(Qt.PointingHandCursor)
-        self.listening = False
-        f = QFont(FONT_FAMILY, 9)
-        f.setWeight(QFont.DemiBold)
-        self.setFont(f)
-        self._restyle()
-
-    def set_listening(self, v: bool):
-        self.listening = v
-        self._restyle()
-
-    def _restyle(self):
-        color = "#ff453a" if self.listening else "rgba(255,255,255,0.92)"
-        border = "rgba(255,69,58,0.55)" if self.listening else "rgba(255,255,255,0.14)"
-        self.setStyleSheet(
-            "QPushButton {"
-            f" color: {color}; border: 1px solid {border};"
-            " border-radius: 7px; padding: 4px 12px;"
-            " background: rgba(255,255,255,0.07);"
-            " border-bottom: 2px solid rgba(0,0,0,0.35); }"
-            " QPushButton:hover { background: rgba(255,255,255,0.13); }"
-        )
-
-
-# ---------- main window ----------
-
-PILL_W, PILL_H, MARGIN = 300, 48, 10
-SETTINGS_H = 216
-
-
-class GlassWindow(QWidget):
+class GlassWindow(GlassHost):
     flag_clicked = Signal()
     pause_toggled = Signal()
     bind_requested = Signal()
@@ -347,32 +53,32 @@ class GlassWindow(QWidget):
     edit_requested = Signal()
 
     def __init__(self):
-        super().__init__()
         # WindowDoesNotAcceptFocus -> WS_EX_NOACTIVATE: clicking the widget must
         # never move focus away from the app the user is dictating into.
-        self.setWindowFlags(
+        super().__init__(
             Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
             | Qt.WindowDoesNotAcceptFocus
         )
-        self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.state = "loading"
         self.paused = False
         self.settings_open = False
+        self._panel_above = True
         self._engine_ok = False  # set by set_ready_hint once the model loads
         self._drag_at: QPoint | None = None
         self._hotkey_label = "Right Ctrl"
+        self._fade: QPropertyAnimation | None = None
         self._build()
-        self._collapse()
+        self.setFixedSize(PILL_W + 2 * MARGIN, self._collapsed_h())
 
     # ----- layout -----
 
     def _build(self):
         root = QVBoxLayout(self)
-        root.setContentsMargins(MARGIN, MARGIN, MARGIN, MARGIN)
-        root.setSpacing(8)
+        root.setContentsMargins(MARGIN, MARGIN, MARGIN, MARGIN_BOTTOM)
+        root.setSpacing(GAP)
 
-        self.pill = GlassFrame(PILL_H // 2)
+        self.pill = GlassFrame(PILL_H / 2, "regular")
         self.pill.setFixedSize(PILL_W, PILL_H)
         pl = QHBoxLayout(self.pill)
         pl.setContentsMargins(10, 0, 8, 0)
@@ -383,7 +89,7 @@ class GlassWindow(QWidget):
 
         self.label = QLabel("Starting engine…")
         self.label.setFont(QFont(FONT_FAMILY, 10))
-        self.label.setStyleSheet("color: rgba(255,255,255,0.60); background: transparent;")
+        self.label.setStyleSheet(_LABEL_MUTED)
         pl.addWidget(self.label, 1)
 
         self.wave = Waveform()
@@ -405,13 +111,11 @@ class GlassWindow(QWidget):
         self.menu_btn.clicked.connect(self.toggle_settings)
         pl.addWidget(self.menu_btn)
 
-        root.addWidget(self.pill)
-
-        # settings panel
-        self.panel = GlassFrame(18)
+        # settings panel: thick tier, concentric with the pill (same width)
+        self.panel = GlassFrame(RADIUS_SURFACE, "thick")
         self.panel.setFixedWidth(PILL_W)
         v = QVBoxLayout(self.panel)
-        v.setContentsMargins(16, 12, 16, 10)
+        v.setContentsMargins(16, 14, 16, 12)
         v.setSpacing(2)
 
         sec = QLabel("PUSH TO TALK")
@@ -419,7 +123,7 @@ class GlassWindow(QWidget):
         f.setWeight(QFont.DemiBold)
         f.setLetterSpacing(QFont.AbsoluteSpacing, 1.0)
         sec.setFont(f)
-        sec.setStyleSheet("color: rgba(255,255,255,0.38); background: transparent;")
+        sec.setStyleSheet(_CAPTION)
         v.addWidget(sec)
         v.addSpacing(6)
 
@@ -427,7 +131,7 @@ class GlassWindow(QWidget):
             r = QHBoxLayout()
             lab = QLabel(label_text)
             lab.setFont(QFont(FONT_FAMILY, 10))
-            lab.setStyleSheet("color: rgba(255,255,255,0.92); background: transparent;")
+            lab.setStyleSheet(_LABEL_HI)
             r.addWidget(lab)
             r.addStretch(1)
             r.addWidget(widget)
@@ -442,77 +146,108 @@ class GlassWindow(QWidget):
         self.autopause.toggled.connect(self.autopause_toggled.emit)
         row("Pause in fullscreen apps", self.autopause)
 
-        self.pause_btn = QPushButton("Pause")
-        self.pause_btn.setCursor(Qt.PointingHandCursor)
-        self.pause_btn.setFont(QFont(FONT_FAMILY, 9))
-        self.pause_btn.setStyleSheet(
-            "QPushButton { color: rgba(255,255,255,0.60); border: 1px solid rgba(255,255,255,0.14);"
-            " border-radius: 12px; padding: 4px 14px; background: rgba(255,255,255,0.07); }"
-            "QPushButton:hover { color: rgba(255,255,255,0.92); background: rgba(255,255,255,0.13); }"
+        self.pause_btn = _capsule_button(
+            "Pause", "rgba(255,255,255,0.92)", "rgba(255,255,255,0.10)",
+            "rgba(255,255,255,0.14)", "rgba(255,255,255,0.18)",
         )
         self.pause_btn.clicked.connect(self.pause_toggled.emit)
         row("Dictation", self.pause_btn)
 
-        self.quit_btn = QPushButton("Quit VaarthAI")
-        self.quit_btn.setCursor(Qt.PointingHandCursor)
-        self.quit_btn.setFont(QFont(FONT_FAMILY, 9))
-        self.quit_btn.setStyleSheet(
-            "QPushButton { color: #ff453a; border: 1px solid rgba(255,69,58,0.35);"
-            " border-radius: 12px; padding: 4px 14px; background: rgba(255,69,58,0.10); }"
-            "QPushButton:hover { background: rgba(255,69,58,0.22); }"
+        self.quit_btn = _capsule_button(
+            "Quit VaarthAI", "#ff6961", "rgba(255,69,58,0.14)",
+            "rgba(255,69,58,0.30)", "rgba(255,69,58,0.24)",
         )
         self.quit_btn.clicked.connect(self.quit_requested.emit)
         row("Close the app", self.quit_btn)
 
-        v.addSpacing(4)
+        v.addSpacing(6)
         self.hint = QLabel("Hold to talk · double-tap for hands-free")
         self.hint.setFont(QFont(FONT_FAMILY, 8))
         self.hint.setAlignment(Qt.AlignCenter)
+        self.hint.setWordWrap(True)  # never clip: the panel sizes to its content
         self.hint.setStyleSheet(
-            "color: rgba(255,255,255,0.38); background: transparent;"
-            "border-top: 1px solid rgba(255,255,255,0.08); padding-top: 8px;"
+            _CAPTION + "border-top: 1px solid rgba(255,255,255,0.10); padding-top: 8px;"
         )
         v.addWidget(self.hint)
 
         self.panel.hide()
         root.addWidget(self.panel)
-        root.addStretch(1)
+        root.addWidget(self.pill)
 
+    def _collapsed_h(self) -> int:
+        return MARGIN + PILL_H + MARGIN_BOTTOM
+
+    def _panel_h(self) -> int:
+        if self.panel.hasHeightForWidth():
+            return self.panel.heightForWidth(PILL_W)
+        return self.panel.sizeHint().height()
 
     # ----- window plumbing -----
 
     def showEvent(self, e):
         super().showEvent(e)
-        apply_acrylic(self.winId())
         if not e.spontaneous():
             self._place_bottom_center()
 
     def _place_bottom_center(self):
         screen = self.screen().availableGeometry()
-        self.move(
-            screen.center().x() - self.width() // 2,
-            screen.bottom() - self.height() - 14,
-        )
+        pill_top = screen.bottom() - SCREEN_INSET - PILL_H
+        self.move(screen.center().x() - self.width() // 2, pill_top - MARGIN)
 
-    def _collapse(self):
-        self.setFixedSize(PILL_W + 2 * MARGIN, PILL_H + 2 * MARGIN)
-
-    def _expand(self):
-        self.setFixedSize(PILL_W + 2 * MARGIN, PILL_H + SETTINGS_H + 2 * MARGIN + 8)
+    def _set_height_keep(self, new_h: int, new_y: int) -> None:
+        """Resize + move in one step so the pill never jumps on screen."""
+        g = self.geometry()
+        self.setMinimumHeight(0)
+        self.setMaximumHeight(_QWIDGETSIZE_MAX)
+        self.setGeometry(g.x(), new_y, g.width(), new_h)
+        self.setFixedHeight(new_h)
 
     def toggle_settings(self):
-        self.settings_open = not self.settings_open
         if self.settings_open:
-            self._expand()
-            self.panel.show()
+            self._close_panel()
         else:
-            # closing the panel must always disarm a pending key capture
-            if self.keychip.listening:
-                self.keychip.set_listening(False)
-                self.keychip.setText(self._hotkey_label)
-                self.bind_cancelled.emit()
-            self.panel.hide()
-            self._collapse()
+            self._open_panel()
+
+    def _open_panel(self):
+        self.settings_open = True
+        ph = self._panel_h()
+        self.panel.setFixedHeight(ph)
+        # the panel grows out of the pill: upward (the pill lives at the screen
+        # bottom), downward only if the user dragged the pill near the top
+        pill_top = self.mapToGlobal(self.pill.pos()).y()
+        self._panel_above = pill_top - GAP - ph >= self.screen().availableGeometry().top()
+        root = self.layout()
+        root.removeWidget(self.panel)
+        root.insertWidget(0 if self._panel_above else 1, self.panel)
+        new_h = self._collapsed_h() + GAP + ph
+        y = self.y() - (ph + GAP) if self._panel_above else self.y()
+        self._set_height_keep(new_h, y)
+        self.panel.show()
+        self._fade_in(self.panel)
+
+    def _close_panel(self):
+        self.settings_open = False
+        # closing the panel must always disarm a pending key capture
+        if self.keychip.listening:
+            self.keychip.set_listening(False)
+            self.keychip.setText(self._hotkey_label)
+            self.bind_cancelled.emit()
+        ph = self.panel.height()
+        self.panel.hide()
+        y = self.y() + ph + GAP if self._panel_above else self.y()
+        self._set_height_keep(self._collapsed_h(), y)
+
+    def _fade_in(self, w):
+        # opacity-only motion: reads fine with reduced-motion preferences too
+        effect = QGraphicsOpacityEffect(w)
+        w.setGraphicsEffect(effect)
+        self._fade = QPropertyAnimation(effect, b"opacity", self)
+        self._fade.setDuration(180)
+        self._fade.setStartValue(0.0)
+        self._fade.setEndValue(1.0)
+        self._fade.setEasingCurve(QEasingCurve.OutCubic)
+        self._fade.finished.connect(lambda: w.setGraphicsEffect(None))
+        self._fade.start()
 
     # drag anywhere on the pill
     def mousePressEvent(self, e):
@@ -551,7 +286,7 @@ class GlassWindow(QWidget):
         if state == "idle":
             self._idle_text()
             # result text is drawn bright; reset even if _after_result was skipped
-            self.label.setStyleSheet("color: rgba(255,255,255,0.60); background: transparent;")
+            self.label.setStyleSheet(_LABEL_MUTED)
             self.flag_btn.hide()
             self.flag_btn.active = False
         elif state == "loading":
@@ -559,7 +294,7 @@ class GlassWindow(QWidget):
         elif state == "transcribing":
             self.label.setText("Transcribing…")
         glow = QColor(REC)
-        glow.setAlpha(120 if recording else 0)
+        glow.setAlpha(140 if recording else 0)
         self.pill.glow = glow
         self.pill.update()
         self.setWindowOpacity(0.55 if self.paused and state == "idle" else 1.0)
@@ -568,7 +303,7 @@ class GlassWindow(QWidget):
         shown = text if text else "…"
         fm = QFontMetrics(self.label.font())
         self.label.setText(fm.elidedText(shown, Qt.ElideRight, 190))
-        self.label.setStyleSheet("color: rgba(255,255,255,0.92); background: transparent;")
+        self.label.setStyleSheet(_LABEL_HI)
         if text:
             self.flag_btn.show()
         linger = 4000 if 0 <= confidence < 0.6 else 1600
@@ -602,7 +337,7 @@ class GlassWindow(QWidget):
 
     def set_ready_hint(self, model: str, device: str):
         self._engine_ok = True
-        self.hint.setText(f"{model} on {device} · hold = talk · double-tap = hands-free")
+        self.hint.setText(f"{model} · {device.upper()}  ·  double-tap for hands-free")
 
     def _on_flag(self):
         self.flag_btn.active = True
