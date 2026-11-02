@@ -31,9 +31,12 @@ class Glossary:
         self._mtime = 0.0
         self._pattern: re.Pattern | None = None
         self._mapping: dict[str, str] = {}
-        p = _path()
-        if not p.exists():
-            p.write_text(json.dumps(DEFAULTS, indent=2, ensure_ascii=False), encoding="utf-8")
+        try:
+            p = _path()
+            if not p.exists():
+                p.write_text(json.dumps(DEFAULTS, indent=2, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            pass  # unwritable APPDATA: run without a glossary rather than crash
 
     def _reload_if_changed(self) -> None:
         p = _path()
@@ -55,12 +58,28 @@ class Glossary:
         except Exception:
             pass  # malformed json: keep last good mapping
 
+    def add(self, heard: str, meaning: str) -> None:
+        """Persist a new mapping to glossary.json (picked up next utterance)."""
+        p = _path()
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            raw = {}
+        if not isinstance(raw, dict):
+            raw = {}
+        raw[heard.strip().lower()] = meaning.strip()
+        p.write_text(json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")
+        self._mtime = 0.0  # force reload on next apply()
+
     def apply(self, text: str) -> str:
         self._reload_if_changed()
         if not text or not self._pattern:
             return text
         def sub(m: re.Match) -> str:
-            repl = self._mapping[m.group(0).lower()]
-            # preserve leading capitalization ("Pakka" -> "Perfect")
-            return repl.capitalize() if m.group(0)[0].isupper() else repl
+            # .get: IGNORECASE matching can disagree with .lower() on some
+            # Unicode (e.g. "İ"), which would KeyError mid-utterance
+            repl = self._mapping.get(m.group(0).lower(), m.group(0))
+            # preserve leading capitalization ("Pakka" -> "Perfect") without
+            # lowercasing the rest ("GitHub" must stay "GitHub")
+            return repl[:1].upper() + repl[1:] if m.group(0)[0].isupper() else repl
         return self._pattern.sub(sub, text)

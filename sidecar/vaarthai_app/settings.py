@@ -34,7 +34,12 @@ class Settings:
     def load(cls) -> "Settings":
         try:
             data = json.loads(cls.path().read_text(encoding="utf-8"))
-            return cls(**{k: data[k] for k in DEFAULTS if k in data})
+            # drop hand-edited values of the wrong type (a string double_tap_ms
+            # would crash QTimer later) instead of discarding the whole file
+            return cls(**{
+                k: data[k] for k in DEFAULTS
+                if k in data and type(data[k]) is type(DEFAULTS[k])
+            })
         except Exception:
             return cls()
 

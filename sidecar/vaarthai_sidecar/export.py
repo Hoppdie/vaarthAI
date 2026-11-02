@@ -24,11 +24,17 @@ def main() -> None:
     out_path = Path(args.out) if args.out else data_dir / "manifest.jsonl"
     eval_path = out_path.with_name(out_path.stem + "_eval_only" + out_path.suffix)
 
-    db = sqlite3.connect(data_dir / "vaarthai.db")
-    rows = db.execute(
-        "SELECT id, audio_path, raw_transcript, corrected_transcript, flagged, edited,"
-        " confidence, language, duration_s FROM utterances ORDER BY timestamp"
-    ).fetchall()
+    db_path = data_dir / "vaarthai.db"
+    if not db_path.exists():  # connect() would silently create an empty db
+        raise SystemExit(f"no utterance database at {db_path}")
+    db = sqlite3.connect(db_path)
+    try:
+        rows = db.execute(
+            "SELECT id, audio_path, raw_transcript, corrected_transcript, flagged, edited,"
+            " confidence, language, duration_s FROM utterances ORDER BY timestamp"
+        ).fetchall()
+    finally:
+        db.close()
 
     n_train = n_eval = 0
     with open(out_path, "w", encoding="utf-8") as f_train, open(eval_path, "w", encoding="utf-8") as f_eval:

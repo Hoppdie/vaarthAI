@@ -10,7 +10,6 @@ Usage:
 
 import argparse
 import sys
-import time
 
 
 def main() -> None:
@@ -40,7 +39,6 @@ def main() -> None:
 
     if args.smoke:
         audio = np.zeros(SAMPLE_RATE * 2, dtype=np.float32)  # 2s of silence
-        t0 = time.perf_counter()
         result = engine.transcribe(audio)
         print(f"[smoke] transcribed 2s synthetic audio in {result.latency_ms}ms (text={result.text!r})")
         print(f"[smoke] OK: device={engine.device}")
@@ -50,6 +48,8 @@ def main() -> None:
         import wave  # stdlib only: PyAV/soundfile DLLs are blocked by Smart App Control
 
         with wave.open(args.file, "rb") as wf:
+            if wf.getsampwidth() != 2:
+                sys.exit(f"error: {args.file} must be 16-bit PCM WAV (got {wf.getsampwidth() * 8}-bit)")
             sr = wf.getframerate()
             raw = wf.readframes(wf.getnframes())
             audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0

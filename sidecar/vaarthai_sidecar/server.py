@@ -82,15 +82,13 @@ class Server:
             return
         emit({"event": "transcribing"})
         try:
-            from .engine import SAMPLE_RATE as SR
-
             result = self.engine.transcribe(audio)
             utterance_id = str(uuid.uuid4())
             self.last_utterance_id = utterance_id
             if self.store and result.text:
                 try:
                     self.store.log(
-                        utterance_id, audio, SR, result.text,
+                        utterance_id, audio, SAMPLE_RATE, result.text,
                         result.confidence, result.language, result.language_probs,
                         result.latency_ms, result.duration_s, self.engine.model_size,
                     )

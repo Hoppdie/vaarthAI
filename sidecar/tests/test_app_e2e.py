@@ -55,7 +55,6 @@ cfg.logging_enabled = True
 tmp = tempfile.mkdtemp()
 ctl = Controller(cfg)
 # point datastore at a temp dir
-import vaarthai_app.controller as controller_mod
 from pathlib import Path
 
 _orig_load = ctl._load

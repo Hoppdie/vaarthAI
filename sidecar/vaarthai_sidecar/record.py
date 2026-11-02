@@ -13,15 +13,23 @@ class Recorder:
         self.device = device
 
     def start(self) -> None:
+        # A still-open stream would keep feeding _chunks alongside the new one.
+        if self._stream is not None:
+            self.stop()
         self._chunks = []
-        self._stream = sd.InputStream(
+        stream = sd.InputStream(
             samplerate=SAMPLE_RATE,
             channels=1,
             dtype="float32",
             device=self.device,
             callback=self._on_audio,
         )
-        self._stream.start()
+        try:
+            stream.start()
+        except Exception:
+            stream.close()
+            raise
+        self._stream = stream
 
     def _on_audio(self, indata, frames, time_info, status) -> None:
         self._chunks.append(indata[:, 0].copy())

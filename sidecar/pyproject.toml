@@ -1,7 +1,7 @@
 [project]
 name = "vaarthai-sidecar"
 version = "0.1.0"
-description = "VaarthAI transcription engine: faster-whisper large-v3 on CUDA, EN/TA/Tanglish -> English"
+description = "VaarthAI transcription engine: torch + transformers Whisper large-v3 on CUDA, EN/TA/Tanglish -> English"
 requires-python = ">=3.12"
 dependencies = [
     # torch is installed separately with the CUDA index (see CLAUDE.md):

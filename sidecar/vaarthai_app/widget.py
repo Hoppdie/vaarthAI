@@ -6,6 +6,7 @@ else is painted. No web tech, no emoji glyphs — drawn icons only.
 
 import ctypes
 import math
+import time
 
 from PySide6.QtCore import (Qt, QEasingCurve, QPoint, QPropertyAnimation, QRectF,
                             QTimer, Property, Signal)
@@ -174,11 +175,10 @@ class Waveform(QWidget):
 
     def set_level(self, v: float):
         mid = (self.n - 1) / 2
-        import time as _t
-
+        now = time.monotonic()
         for i in range(self.n):
             falloff = 1 - abs(i - mid) / (mid + 1.5)
-            wob = 0.75 + 0.5 * math.sin(i * 2.1 + _t.monotonic() * 9)
+            wob = 0.75 + 0.5 * math.sin(i * 2.1 + now * 9)
             self.targets[i] = max(5, min(24, 5 + v * 20 * falloff * wob))
 
     def start(self):
@@ -231,7 +231,12 @@ class IconButton(QPushButton):
         color = REC if self.active else (TEXT_HI if self.underMouse() else TEXT_LOW)
         p.setPen(QPen(color, 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         c = self.rect().center()
-        if self.kind == "dots":
+        if self.kind == "pen":
+            x, y = c.x() - 5, c.y() + 5
+            p.drawLine(x, y, x + 8, y - 8)          # shaft
+            p.drawLine(x + 8, y - 8, x + 10, y - 10)  # tip
+            p.drawLine(x, y, x - 1, y + 1)
+        elif self.kind == "dots":
             p.setBrush(color)
             for dx in (-5, 0, 5):
                 p.drawEllipse(QPoint(c.x() + dx, c.y()), 1, 1)
@@ -339,6 +344,7 @@ class GlassWindow(QWidget):
     bind_cancelled = Signal()
     autopause_toggled = Signal(bool)
     quit_requested = Signal()
+    edit_requested = Signal()
 
     def __init__(self):
         super().__init__()
@@ -353,6 +359,7 @@ class GlassWindow(QWidget):
         self.state = "loading"
         self.paused = False
         self.settings_open = False
+        self._engine_ok = False  # set by set_ready_hint once the model loads
         self._drag_at: QPoint | None = None
         self._hotkey_label = "Right Ctrl"
         self._build()
@@ -382,6 +389,12 @@ class GlassWindow(QWidget):
         self.wave = Waveform()
         self.wave.hide()
         pl.addWidget(self.wave, 1)
+
+        self.edit_btn = IconButton("pen")
+        self.edit_btn.hide()
+        self.edit_btn.setToolTip("Teach: type what it should have been")
+        self.edit_btn.clicked.connect(self.edit_requested.emit)
+        pl.addWidget(self.edit_btn)
 
         self.flag_btn = IconButton("flag")
         self.flag_btn.hide()
@@ -537,6 +550,8 @@ class GlassWindow(QWidget):
             self.wave.stop()
         if state == "idle":
             self._idle_text()
+            # result text is drawn bright; reset even if _after_result was skipped
+            self.label.setStyleSheet("color: rgba(255,255,255,0.60); background: transparent;")
             self.flag_btn.hide()
             self.flag_btn.active = False
         elif state == "loading":
@@ -561,13 +576,18 @@ class GlassWindow(QWidget):
 
     def _after_result(self):
         if self.state == "done":
-            self.label.setStyleSheet("color: rgba(255,255,255,0.60); background: transparent;")
             self.set_state("idle")
 
     def show_error(self, message: str):
         fm = QFontMetrics(self.label.font())
         self.label.setText(fm.elidedText(message, Qt.ElideRight, 210))
-        QTimer.singleShot(2800, lambda: self.set_state("idle"))
+        # only clear if nothing moved on (a new recording, or a fatal engine
+        # error that should stay visible)
+        QTimer.singleShot(2800, self._clear_error)
+
+    def _clear_error(self):
+        if self.state == "error" and self._engine_ok:
+            self.set_state("idle")
 
     def set_latched(self, v: bool):
         self.badge.latched = v
@@ -581,6 +601,7 @@ class GlassWindow(QWidget):
         self.setWindowOpacity(0.55 if v else 1.0)
 
     def set_ready_hint(self, model: str, device: str):
+        self._engine_ok = True
         self.hint.setText(f"{model} on {device} · hold = talk · double-tap = hands-free")
 
     def _on_flag(self):

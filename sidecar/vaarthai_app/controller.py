@@ -4,6 +4,7 @@ Hook-thread events arrive via Qt signals (thread-safe); heavy work (model load,
 transcription) runs on a worker thread so the UI never blocks.
 """
 
+import sys
 import threading
 import time
 import uuid
@@ -40,6 +41,9 @@ class Controller(QObject):
         self.fs_paused = False
         self.latched = False
         self.glossary = Glossary()
+        # back-to-back utterances spawn overlapping transcribe threads; one
+        # model must not run two generate() calls at once
+        self._engine_lock = threading.Lock()
         self._last_press: float | None = None
         self._press_started: float | None = None
         self._last_utterance_id: str | None = None
@@ -167,16 +171,24 @@ class Controller(QObject):
             target=self._transcribe, args=(audio,), daemon=True, name="transcribe"
         ).start()
 
+    def _recording_active(self) -> bool:
+        return self.recorder is not None and self.recorder._stream is not None
+
     def _transcribe(self, audio) -> None:
         from vaarthai_sidecar.engine import SAMPLE_RATE
 
         try:
-            r = self.engine.transcribe(audio)
+            with self._engine_lock:
+                r = self.engine.transcribe(audio)
         except Exception as e:
             self.error.emit(f"transcribe failed: {e}")
-            self.state_changed.emit("error")
+            if not self._recording_active():
+                self.state_changed.emit("error")
             return
-        final_text = self.glossary.apply(r.text) if r.text else r.text
+        try:
+            final_text = self.glossary.apply(r.text) if r.text else r.text
+        except Exception:
+            final_text = r.text  # a bad glossary entry must not eat the utterance
         if r.text:
             self._last_utterance_id = str(uuid.uuid4())
             if self.store:
@@ -188,12 +200,16 @@ class Controller(QObject):
                         r.confidence, r.language, r.language_probs,
                         r.latency_ms, r.duration_s, self.cfg.model,
                     )
-                except Exception:
-                    pass
+                except Exception as e:
+                    print(f"[vaarthai] datastore log failed: {e}", file=sys.stderr)
             try:
                 inject.type_text(final_text + " ")
             except Exception as e:
                 self.error.emit(f"typing failed: {e}")
+        # the user may already be dictating the next utterance; don't clobber
+        # its "recording" UI with this one's result
+        if self._recording_active():
+            return
         self.result.emit(final_text, r.confidence if r.confidence is not None else -1.0)
         self.state_changed.emit("done")
 

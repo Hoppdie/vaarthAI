@@ -36,6 +36,7 @@ class Tray(QSystemTrayIcon):
         menu.addAction("Settings").triggered.connect(on_settings)
         menu.addSeparator()
         menu.addAction("Quit VaarthAI").triggered.connect(on_quit)
+        self._menu = menu  # setContextMenu doesn't take ownership; keep it alive
         self.setContextMenu(menu)
 
     def set_paused(self, paused: bool):

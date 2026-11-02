@@ -24,8 +24,11 @@ def main() -> None:
     # Single-instance guard: a second launch exits instead of stacking widgets.
     import ctypes
 
-    ctypes.windll.kernel32.CreateMutexW(None, False, "VaarthAI-single-instance")
-    if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+    # use_last_error: a bare GetLastError() call can see an error code already
+    # clobbered by ctypes' own Win32 calls in between
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW(None, False, "VaarthAI-single-instance")
+    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
         print("VaarthAI is already running (check the tray).")
         sys.exit(0)
 
@@ -47,23 +50,19 @@ def main() -> None:
     ctl.paused_changed.connect(win.set_paused)
 
     # ---- hotkey hook (hook thread -> controller signal) ----
-    binding_state = {"capturing": False}
-    hook = KeyboardHook(cfg.hotkey, on_hotkey=ctl.on_hotkey)
-
     # Hook thread -> Qt thread via signal (QTimer.singleShot from a foreign
     # thread never fires — that bug made rebinding appear dead).
-    def on_captured_hookthread(binding: str) -> None:
-        ctl.hotkey_captured.emit(binding)
+    hook = KeyboardHook(
+        cfg.hotkey, on_hotkey=ctl.on_hotkey, on_captured=ctl.hotkey_captured.emit
+    )
 
     def on_captured_mainthread(binding: str) -> None:
-        binding_state["capturing"] = False
         if hook.rebind(binding):
             cfg.hotkey = binding
             cfg.save()
         win.set_hotkey_label(prettify(cfg.hotkey))
 
     ctl.hotkey_captured.connect(on_captured_mainthread)
-    hook._on_captured = on_captured_hookthread
     hook.start()
 
     # ---- widget -> controller ----
@@ -71,11 +70,7 @@ def main() -> None:
     win.pause_toggled.connect(lambda: ctl.set_paused(not ctl.paused))
     win.autopause_toggled.connect(lambda v: (setattr(cfg, "auto_pause_fullscreen", v), cfg.save()))
 
-    def start_capture() -> None:
-        binding_state["capturing"] = True
-        hook.capture_next()
-
-    win.bind_requested.connect(start_capture)
+    win.bind_requested.connect(hook.capture_next)
     win.bind_cancelled.connect(hook.cancel_capture)
     win.quit_requested.connect(app.quit)
     win.set_hotkey_label(prettify(cfg.hotkey))

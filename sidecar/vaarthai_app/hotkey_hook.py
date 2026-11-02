@@ -149,7 +149,7 @@ class KeyboardHook:
 
     def _on_key(self, vk: int, is_down: bool) -> None:
         try:
-            if vk == VK_PACKET:  # our own injected unicode events
+            if vk == VK_PACKET:  # synthetic unicode events, never a hotkey
                 return
             if self._capturing and is_down:
                 binding = self._capture_binding(vk)
@@ -200,6 +200,11 @@ class KeyboardHook:
         ]
         user32.DefWindowProcW.restype = wt.LPARAM
         user32.DefWindowProcW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+        # UINT restype so the (UINT)-1 error return actually equals 0xFFFFFFFF
+        user32.GetRawInputData.restype = wt.UINT
+        user32.GetRawInputData.argtypes = [
+            wt.HANDLE, wt.UINT, wt.LPVOID, ctypes.POINTER(wt.UINT), wt.UINT,
+        ]
 
         self._proc_ref = WNDPROC(self._wnd_proc)
         cls = WNDCLASSW()
