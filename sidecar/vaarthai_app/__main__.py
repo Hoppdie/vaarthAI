@@ -2,9 +2,11 @@
 
 import sys
 
+from PySide6.QtCore import QRect
 from PySide6.QtWidgets import QApplication
 
 from .controller import Controller
+from .correction import CorrectionDialog
 from .hotkey_hook import KeyboardHook
 from .settings import Settings
 from .tray import Tray
@@ -69,6 +71,14 @@ def main() -> None:
     win.flag_clicked.connect(ctl.flag_last)
     win.pause_toggled.connect(lambda: ctl.set_paused(not ctl.paused))
     win.autopause_toggled.connect(lambda v: (setattr(cfg, "auto_pause_fullscreen", v), cfg.save()))
+
+    # ---- teach: fix the last result -> glossary + training data ----
+    teach = CorrectionDialog()
+    win.edit_requested.connect(
+        lambda: teach.open_for(win.last_text, QRect(win.mapToGlobal(win.pill.pos()), win.pill.size()))
+    )
+    teach.saved.connect(ctl.teach)
+    ctl.taught.connect(win.show_note)
 
     win.bind_requested.connect(hook.capture_next)
     win.bind_cancelled.connect(hook.cancel_capture)
