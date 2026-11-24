@@ -68,6 +68,7 @@ class GlassWindow(GlassHost):
         self._drag_at: QPoint | None = None
         self._hotkey_label = "Right Ctrl"
         self._fade: QPropertyAnimation | None = None
+        self.last_text = ""  # last typed result; the pen button teaches against it
         self._build()
         self.setFixedSize(PILL_W + 2 * MARGIN, self._collapsed_h())
 
@@ -98,7 +99,7 @@ class GlassWindow(GlassHost):
 
         self.edit_btn = IconButton("pen")
         self.edit_btn.hide()
-        self.edit_btn.setToolTip("Teach: type what it should have been")
+        self.edit_btn.setToolTip("Teach: fix the last result (slang is learned)")
         self.edit_btn.clicked.connect(self.edit_requested.emit)
         pl.addWidget(self.edit_btn)
 
@@ -277,6 +278,9 @@ class GlassWindow(GlassHost):
         self.state = state
         self.badge.set_state(state)
         recording = state == "recording"
+        # pen stays available after a result (teaching takes longer than the
+        # result's linger) until the next recording replaces it
+        self.edit_btn.setVisible(bool(self.last_text) and not recording)
         self.wave.setVisible(recording)
         self.label.setVisible(not recording)
         if recording:
@@ -305,9 +309,20 @@ class GlassWindow(GlassHost):
         self.label.setText(fm.elidedText(shown, Qt.ElideRight, 190))
         self.label.setStyleSheet(_LABEL_HI)
         if text:
+            self.last_text = text
+            self.edit_btn.show()
             self.flag_btn.show()
         linger = 4000 if 0 <= confidence < 0.6 else 1600
         QTimer.singleShot(linger, self._after_result)
+
+    def show_note(self, message: str):
+        """Brief confirmation (e.g. a learned word) while nothing else is showing."""
+        if self.state not in ("idle", "done"):
+            return
+        fm = QFontMetrics(self.label.font())
+        self.label.setText(fm.elidedText(message, Qt.ElideRight, 190))
+        self.label.setStyleSheet(_LABEL_HI)
+        QTimer.singleShot(2600, lambda: self.state == "idle" and self.set_state("idle"))
 
     def _after_result(self):
         if self.state == "done":

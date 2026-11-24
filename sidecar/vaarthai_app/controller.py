@@ -4,6 +4,7 @@ Hook-thread events arrive via Qt signals (thread-safe); heavy work (model load,
 transcription) runs on a worker thread so the UI never blocks.
 """
 
+import re
 import sys
 import threading
 import time
@@ -13,7 +14,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from . import fullscreen, inject
-from .glossary import Glossary
+from .glossary import Glossary, slang_pair
 from .settings import Settings
 
 
@@ -26,6 +27,7 @@ class Controller(QObject):
     ready = Signal(str, str)               # model, device
     latched_changed = Signal(bool)
     paused_changed = Signal(bool)
+    taught = Signal(str)                   # human-readable "learned" note
 
     # internal: marshal hook-thread callbacks onto the Qt main thread
     _hotkey_signal = Signal(bool)
@@ -47,6 +49,7 @@ class Controller(QObject):
         self._last_press: float | None = None
         self._press_started: float | None = None
         self._last_utterance_id: str | None = None
+        self._last_text = ""  # what was typed for that utterance
         self._level_timer = QTimer(self)
         self._level_timer.setInterval(100)
         self._level_timer.timeout.connect(self._pump_level)
@@ -191,6 +194,7 @@ class Controller(QObject):
             final_text = r.text  # a bad glossary entry must not eat the utterance
         if r.text:
             self._last_utterance_id = str(uuid.uuid4())
+            self._last_text = final_text
             if self.store:
                 try:
                     # raw model output goes to the DB (training data must stay
@@ -242,3 +246,37 @@ class Controller(QObject):
     def flag_last(self) -> None:
         if self.store and self._last_utterance_id:
             self.store.flag(self._last_utterance_id)
+
+    def teach(self, heard: str, corrected: str) -> None:
+        """User fixed the last result in the Teach dialog.
+
+        Learns a slang pair into the glossary, and stores the corrected
+        sentence against the utterance (weighted 2x in the fine-tune export).
+        `heard` is either the full last sentence (edited in place) or just
+        the wrong word/phrase typed on its own.
+        """
+        last = self._last_text
+        if last and heard.strip().lower() == last.strip().lower():
+            sentence = corrected
+            pair = slang_pair(heard, corrected)
+        else:
+            pair = (heard, corrected) if len(heard.split()) <= 3 else None
+            # rebuild the corrected sentence so short pairs also yield training data
+            hit = re.compile(r"\b" + re.escape(heard) + r"\b", re.IGNORECASE)
+            sentence = hit.sub(lambda _: corrected, last) if last and hit.search(last) else None
+
+        notes = []
+        if pair:
+            try:
+                self.glossary.add(*pair)
+                notes.append(f"Learned “{pair[0]}” → “{pair[1]}”")
+            except (OSError, ValueError) as e:  # ValueError: glossary.json has a typo
+                self.error.emit(f"couldn't save glossary: {e}")
+        if sentence and self.store and self._last_utterance_id:
+            try:
+                self.store.flag(self._last_utterance_id, sentence)
+                notes.append("saved for training")
+            except Exception as e:
+                print(f"[vaarthai] datastore flag failed: {e}", file=sys.stderr)
+        if notes:
+            self.taught.emit(" · ".join(notes))

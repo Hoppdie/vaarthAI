@@ -70,7 +70,7 @@ class CorrectionDialog(GlassHost):
             row.addWidget(b)
         v.addLayout(row)
 
-        hint = QLabel("Short pairs also teach the glossary · Enter = save · Esc = close")
+        hint = QLabel("Fix the wrong word and VaarthAI learns it · Enter = save · Esc = close")
         hint.setFont(QFont(FONT_FAMILY, 7))
         hint.setStyleSheet("color: rgba(255,255,255,0.38); background: transparent;")
         v.addWidget(hint)
