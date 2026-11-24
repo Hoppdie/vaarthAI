@@ -73,15 +73,30 @@ class Controller(QObject):
             self.engine = Engine(model_size=self.cfg.model)
             self.recorder = Recorder()
             if self.cfg.logging_enabled:
-                from vaarthai_sidecar.datastore import DataStore
-
-                data_dir = Path(__file__).resolve().parent.parent.parent / "data"
-                self.store = DataStore(data_dir)
+                self._open_store()
             self.ready.emit(self.cfg.model, self.engine.device)
             self.state_changed.emit("idle")
         except Exception as e:
             self.error.emit(f"engine failed: {e.__class__.__name__}: {e}")
             self.state_changed.emit("error")
+
+    def _open_store(self) -> None:
+        from vaarthai_sidecar.datastore import DataStore
+
+        self.store = DataStore(Path(__file__).resolve().parent.parent.parent / "data")
+
+    def set_logging(self, enabled: bool) -> None:
+        """Settings switch: start/stop saving recordings for training, live."""
+        self.cfg.logging_enabled = enabled
+        self.cfg.save()
+        if enabled and self.store is None:
+            try:
+                self._open_store()
+            except Exception as e:
+                self.error.emit(f"couldn't open data store: {e}")
+        elif not enabled and self.store is not None:
+            store, self.store = self.store, None
+            store.close()
 
     # ---------- hotkey state machine (hold=PTT, double-tap=toggle) ----------
 

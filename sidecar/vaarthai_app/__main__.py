@@ -71,6 +71,7 @@ def main() -> None:
     win.flag_clicked.connect(ctl.flag_last)
     win.pause_toggled.connect(lambda: ctl.set_paused(not ctl.paused))
     win.autopause_toggled.connect(lambda v: (setattr(cfg, "auto_pause_fullscreen", v), cfg.save()))
+    win.logging_toggled.connect(ctl.set_logging)
 
     # ---- teach: fix the last result -> glossary + training data ----
     teach = CorrectionDialog()
@@ -85,6 +86,7 @@ def main() -> None:
     win.quit_requested.connect(app.quit)
     win.set_hotkey_label(prettify(cfg.hotkey))
     win.autopause.set_checked(cfg.auto_pause_fullscreen)
+    win.logging.set_checked(cfg.logging_enabled)
 
     # ---- tray ----
     tray = Tray(

@@ -12,7 +12,7 @@ use app → log utterances → flag/correct mistakes → export dataset
 
 ## Data collection (Phase 3)
 
-Audio on disk, metadata in SQLite (`data/vaarthai.db`):
+Opt-in: turn on *Save recordings for training* in the settings panel. Audio on disk, metadata in SQLite (`data/vaarthai.db`):
 
 | Store | Contents |
 |---|---|
@@ -21,7 +21,7 @@ Audio on disk, metadata in SQLite (`data/vaarthai.db`):
 
 Ground truth hierarchy: `corrected_transcript` (user-provided) > unflagged model output (assumed correct) > flagged-without-correction (excluded from training, kept for eval).
 
-**Confidence-driven curation:** utterances below ~0.60 equivalent confidence trigger a review nudge in the widget. Corrected low-confidence pairs are weighted highest at training time — they're exactly where the model is wrong about *your* speech.
+**Corrections are the gold:** fixes made with the pen (*Teach*) are stored as `corrected_transcript` and exported with weight 2.0. Low-confidence results (< 0.60) stay on the pill longer so they're easier to catch and correct.
 
 Volume target before first training run: **5–10 hours** of audio (~4–8k utterances).
 
@@ -42,12 +42,12 @@ Hardware budget: RTX 5070, 8GB VRAM.
 ## Evaluation
 
 - Metric: WER against held-out references; secondary BLEU/chrF since Tamil→English is translation-ish (multiple valid outputs).
-- Always compare against stock large-v3 int8 baseline on the same held-out set.
+- Always compare against the stock large-v3 baseline on the same held-out set.
 - Ship rule: adapter must beat baseline on held-out data AND feel better in a week of A/B daily use. Benchmarks alone don't count.
 
 ## Serving the adapter
 
-faster-whisper (CTranslate2) can't load PEFT adapters directly. Path: merge LoRA into base weights → convert with `ct2-transformers-converter` (int8) → sidecar loads the converted model via a settings flag pointing at the model dir. Keep stock model on disk for instant rollback/A-B.
+The engine runs on transformers, so a PEFT LoRA adapter loads directly on top of the base model (`PeftModel.from_pretrained`), or can be merged into the weights for zero overhead. Plan: a settings flag pointing at the adapter dir; stock model stays the default for instant rollback and A/B. Check that `peft` imports cleanly under Smart App Control before building on it.
 
 ## Risks
 

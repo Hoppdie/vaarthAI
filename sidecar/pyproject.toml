@@ -1,20 +1,24 @@
 [project]
 name = "vaarthai-sidecar"
-version = "0.1.0"
-description = "VaarthAI transcription engine: torch + transformers Whisper large-v3 on CUDA, EN/TA/Tanglish -> English"
+version = "0.2.0"
+description = "VaarthAI: local voice dictation for Windows — English/Tamil/Tanglish speech -> English text (Whisper large-v3)"
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
-    # torch is installed separately with the CUDA index (see CLAUDE.md):
+    # torch is installed separately, from the CUDA index (see README):
     #   pip install torch --index-url https://download.pytorch.org/whl/cu129
-    # SAC note: faster-whisper/ctranslate2 is BANNED here — Smart App Control
-    # blocks its unsigned DLL. torch + transformers DLLs pass.
+    # faster-whisper/ctranslate2 is deliberately not used: Windows Smart App
+    # Control blocks its unsigned DLL. torch + transformers ship signed DLLs.
     "transformers>=5",
     "safetensors",
-    "accelerate",
+    "accelerate",  # needed by transformers for low_cpu_mem_usage loading
     "sounddevice>=0.5",
     "numpy>=1.26",
     "PySide6>=6.7",
 ]
+
+[project.urls]
+Repository = "https://github.com/Hoppdie/vaarthAI"
 
 [project.scripts]
 vaarthai = "vaarthai_sidecar.cli:main"
@@ -24,4 +28,4 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["vaarthai_sidecar"]
+packages = ["vaarthai_sidecar", "vaarthai_app"]

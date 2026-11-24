@@ -11,7 +11,9 @@ DEFAULTS = {
     "model": "large-v3",
     "tap_threshold_ms": 300,
     "double_tap_ms": 400,
-    "logging_enabled": True,
+    # opt-in: saving recordings + transcripts to data/ for fine-tuning is
+    # never on silently (settings panel: "Save recordings for training")
+    "logging_enabled": False,
 }
 
 

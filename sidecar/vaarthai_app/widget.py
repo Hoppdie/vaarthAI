@@ -49,6 +49,7 @@ class GlassWindow(GlassHost):
     bind_requested = Signal()
     bind_cancelled = Signal()
     autopause_toggled = Signal(bool)
+    logging_toggled = Signal(bool)
     quit_requested = Signal()
     edit_requested = Signal()
 
@@ -146,6 +147,11 @@ class GlassWindow(GlassHost):
         self.autopause = Switch(True)
         self.autopause.toggled.connect(self.autopause_toggled.emit)
         row("Pause in fullscreen apps", self.autopause)
+
+        self.logging = Switch(False)
+        self.logging.setToolTip("Keeps audio + text in the local data/ folder for fine-tuning. Never uploaded.")
+        self.logging.toggled.connect(self.logging_toggled.emit)
+        row("Save recordings for training", self.logging)
 
         self.pause_btn = _capsule_button(
             "Pause", "rgba(255,255,255,0.92)", "rgba(255,255,255,0.10)",

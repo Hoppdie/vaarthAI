@@ -1,6 +1,6 @@
 """Type text into the focused control via WM_CHAR messages.
 
-This machine (Win11 26200.x + Smart App Control) silently swallows ALL
+On Windows 11 with Smart App Control (seen on build 26200.x) the OS silently swallows ALL
 synthetic input — SendInput and keybd_event return success but deliver
 nothing, for unicode AND virtual-key events alike. Direct window messages
 still work, so we locate the focused control with GetGUIThreadInfo and

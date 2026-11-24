@@ -13,32 +13,38 @@ CLI-only: run the sidecar, hold Enter (or a key) to record, release, get English
 
 **Accepted:** live test — English verbatim; pure Tamil → clean English; Tanglish → fluent English with minor meaning drift (pronoun swap, one verb paraphrase). Latency 735–995ms per utterance, 3x under target. Baseline is strong ⇒ cascade experiment stays shelved; correction logging (Phase 3) is the improvement path.
 
-## Phase 2 — The app (daily driver) 🔨 BUILT, awaiting live acceptance
+## Phase 2 — The app (daily driver) ✅ BUILT
 
-Tauri shell wrapping the sidecar. Built 2026-07-17 night; compiles clean, app + sidecar launch verified, widget states verified in browser. Untested with real hands: hotkey press, text injection, tray, settings rebinding.
+Rebuilt as a pure-Python PySide6 app after Smart App Control blocked the Tauri shell (see ARCHITECTURE.md). Live-tested: hotkey, typing into real apps, tray, quit.
 
-- [x] Sidecar spawn/supervise + stdio JSON IPC (contract in ARCHITECTURE.md)
-- [x] Global hotkeys: Right Ctrl default — hold = push-to-talk, double-tap = toggle latch, lone tap cancels; Discord-style rebind in settings
-- [x] Glassmorphism floating widget (acrylic backdrop) with idle / recording / transcribing / done / error states + waveform
-- [x] Text injection into focused app via enigo (clipboard fallback deferred)
-- [x] Tray icon: pause, settings, quit; fullscreen auto-pause poller
-- [ ] Live acceptance test (hotkey → speak → text lands in target app)
-- [ ] Windows installer via `tauri build` (after acceptance)
+- [x] Global hotkey via Raw Input: Right Ctrl default — hold = push-to-talk, double-tap = latch, lone tap cancels; rebind in settings
+- [x] Liquid Glass pill with loading / idle / recording / transcribing / done / error states + waveform
+- [x] Text injection into the focused app (WM_CHAR)
+- [x] Tray icon: pause, settings, quit; fullscreen auto-pause
+- [x] Engine: whisper-large-v3 fp16 on torch + transformers (faster-whisper blocked by SAC); >30 s audio chunked
+- [ ] Full day of voluntary daily use
+- [ ] Windows installer that passes Smart App Control
 
 **Accept when:** you can dictate a WhatsApp Web message and a VS Code comment hands-free, and you use it voluntarily for a full day.
 
-## Phase 3 — Data collection
+## Phase 3 — Data collection ✅ BUILT
 
-Every utterance becomes potential training data.
+Every utterance can become training data — **opt-in** (settings: *Save recordings for training*).
 
-- [ ] SQLite DB (`data/vaarthai.db`) as the metadata store; WAVs stay on disk as `data/audio/{uuid}.wav`
-- [ ] Per-utterance row: id, timestamp, audio path, raw transcript, corrected transcript, edited?, flagged?, confidence (avg_logprob), language + full language-probability distribution, latency_ms, duration_s, model version
-- [ ] "Flag as wrong" affordance on the widget (stores flag + optional corrected text)
-- [ ] Low-confidence loop: below a confidence threshold (~0.60 equiv.), widget nudges user to review/correct — corrected pairs are the highest-value training data
-- [ ] Export script → HuggingFace-datasets-ready manifest (audio path, reference text) queried from SQLite
-- [ ] Privacy: data/ is gitignored and stays local; a settings switch disables logging
+- [x] SQLite DB (`data/vaarthai.db`) as the metadata store; WAVs on disk as `data/audio/{uuid}.wav`
+- [x] Per-utterance row: id, timestamp, audio path, raw transcript, corrected transcript, edited?, flagged?, confidence, language + top-5 language probabilities, latency_ms, duration_s, model version
+- [x] "Flag as wrong" on the widget
+- [x] Teach dialog: corrections stored as `corrected_transcript` (weighted 2× in export) and short slang fixes learned into the glossary
+- [x] Export script → HuggingFace-datasets-ready manifest (`python -m vaarthai_sidecar.export`)
+- [x] Privacy: data/ is gitignored and local; logging off by default with a live settings switch
+- [ ] Low-confidence nudge: currently low-confidence results only linger longer (4 s); no explicit review prompt yet
 
 **Accept when:** after a week of normal use, the export script produces a clean dataset manifest with flagged/corrected pairs.
+
+## Slang ✅ BUILT
+
+- [x] Built-in Tanglish glossary (~45 entries incl. spelling variants), user `glossary.json` overrides, `""` disables
+- [x] Teach flow learns single-word/phrase fixes; rewordings are stored as training data only
 
 ## Phase 4 — Personal Tanglish fine-tune
 
