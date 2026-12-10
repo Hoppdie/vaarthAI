@@ -7,12 +7,12 @@ switch, keycap, badge) is a fill, never a second glass layer. Material
 rendering lives in glass.py, painted controls in controls.py.
 """
 
-from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics
+from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication
 from PySide6.QtWidgets import (QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton,
                                QVBoxLayout)
 
-from .controls import REC, Badge, IconButton, KeyChip, Switch, Waveform
+from .controls import REC, WARN, Badge, IconButton, KeyChip, Switch, Waveform
 from .glass import FONT_FAMILY, RADIUS_SURFACE, SHADOW_BLUR, SHADOW_OFFSET_Y, GlassFrame, GlassHost
 
 PILL_W, PILL_H = 300, 48
@@ -20,6 +20,7 @@ MARGIN = SHADOW_BLUR                       # room for the shadow around the surf
 MARGIN_BOTTOM = SHADOW_BLUR + SHADOW_OFFSET_Y
 GAP = 10                                   # pill <-> panel
 SCREEN_INSET = 18                          # pill distance from the work-area bottom
+LOW_CONFIDENCE = 0.6                       # below this, nudge the user to check the result
 _QWIDGETSIZE_MAX = (1 << 24) - 1
 
 _LABEL_MUTED = "color: rgba(255,255,255,0.80); background: transparent;"
@@ -50,6 +51,7 @@ class GlassWindow(GlassHost):
     bind_cancelled = Signal()
     autopause_toggled = Signal(bool)
     logging_toggled = Signal(bool)
+    moved = Signal(int, int)  # pill's new top-left after the user drags it
     quit_requested = Signal()
     edit_requested = Signal()
 
@@ -68,6 +70,9 @@ class GlassWindow(GlassHost):
         self._engine_ok = False  # set by set_ready_hint once the model loads
         self._drag_at: QPoint | None = None
         self._hotkey_label = "Right Ctrl"
+        self._hotkey_error = ""  # sticky: replaces the idle hint if the hotkey is dead
+        self._saved_pill: QPoint | None = None
+        self._dragged = False
         self._fade: QPropertyAnimation | None = None
         self.last_text = ""  # last typed result; the pen button teaches against it
         self._build()
@@ -83,7 +88,7 @@ class GlassWindow(GlassHost):
         self.pill = GlassFrame(PILL_H / 2, "regular")
         self.pill.setFixedSize(PILL_W, PILL_H)
         pl = QHBoxLayout(self.pill)
-        pl.setContentsMargins(10, 0, 8, 0)
+        pl.setContentsMargins(8, 0, 8, 0)  # badge box carries 2px ring margin
         pl.setSpacing(10)
 
         self.badge = Badge()
@@ -194,7 +199,24 @@ class GlassWindow(GlassHost):
     def showEvent(self, e):
         super().showEvent(e)
         if not e.spontaneous():
-            self._place_bottom_center()
+            if not self._place_saved():
+                self._place_bottom_center()
+
+    def restore_position(self, x: int, y: int) -> None:
+        """Pill top-left from settings; -1 means never dragged."""
+        self._saved_pill = QPoint(x, y) if x >= 0 and y >= 0 else None
+
+    def _place_saved(self) -> bool:
+        # only if the pill would still be fully on a screen (monitor unplugged,
+        # resolution changed -> fall back to bottom centre)
+        if self._saved_pill is None:
+            return False
+        pill = QRect(self._saved_pill, QSize(PILL_W, PILL_H))
+        screen = QGuiApplication.screenAt(pill.center())
+        if screen is None or not screen.availableGeometry().contains(pill):
+            return False
+        self.move(pill.x() - MARGIN, pill.y() - MARGIN)
+        return True
 
     def _place_bottom_center(self):
         screen = self.screen().availableGeometry()
@@ -260,13 +282,20 @@ class GlassWindow(GlassHost):
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
             self._drag_at = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            self._dragged = False
 
     def mouseMoveEvent(self, e):
         if self._drag_at is not None:
             self.move(e.globalPosition().toPoint() - self._drag_at)
+            self._dragged = True
 
     def mouseReleaseEvent(self, _):
         self._drag_at = None
+        if self._dragged:
+            self._dragged = False
+            pill = self.mapToGlobal(self.pill.pos())
+            self._saved_pill = pill
+            self.moved.emit(pill.x(), pill.y())
 
     # ----- state API (wired to Controller signals) -----
 
@@ -278,7 +307,19 @@ class GlassWindow(GlassHost):
             self._idle_text()
 
     def _idle_text(self):
-        self.label.setText("Paused" if self.paused else f"Hold {self._hotkey_label} to talk")
+        if self._hotkey_error:
+            text = "Hotkey unavailable — restart VaarthAI"
+        elif self.paused:
+            text = "Paused"
+        else:
+            text = f"Hold {self._hotkey_label} to talk"
+        self.label.setText(text)
+
+    def set_hotkey_error(self, message: str):
+        self._hotkey_error = message
+        self.label.setToolTip(message)
+        if self.state in ("idle", "loading"):
+            self._idle_text()
 
     def set_state(self, state: str):
         self.state = state
@@ -287,6 +328,8 @@ class GlassWindow(GlassHost):
         # pen stays available after a result (teaching takes longer than the
         # result's linger) until the next recording replaces it
         self.edit_btn.setVisible(bool(self.last_text) and not recording)
+        if recording:
+            self._set_nudge(False)  # a new utterance supersedes the doubtful one
         self.wave.setVisible(recording)
         self.label.setVisible(not recording)
         if recording:
@@ -314,15 +357,27 @@ class GlassWindow(GlassHost):
         fm = QFontMetrics(self.label.font())
         self.label.setText(fm.elidedText(shown, Qt.ElideRight, 190))
         self.label.setStyleSheet(_LABEL_HI)
+        doubtful = 0 <= confidence < LOW_CONFIDENCE
         if text:
             self.last_text = text
             self.edit_btn.show()
             self.flag_btn.show()
-        linger = 4000 if 0 <= confidence < 0.6 else 1600
-        QTimer.singleShot(linger, self._after_result)
+            # low confidence: light the pen amber so the fix is one obvious click
+            self._set_nudge(doubtful)
+        QTimer.singleShot(4000 if doubtful else 1600, self._after_result)
+
+    def _set_nudge(self, on: bool):
+        self.edit_btn.active = on
+        self.edit_btn.accent = WARN
+        self.edit_btn.setToolTip(
+            "Not sure about this one — click to fix it" if on
+            else "Teach: fix the last result (slang is learned)"
+        )
+        self.edit_btn.update()
 
     def show_note(self, message: str):
         """Brief confirmation (e.g. a learned word) while nothing else is showing."""
+        self._set_nudge(False)  # the doubtful result has been dealt with
         if self.state not in ("idle", "done"):
             return
         fm = QFontMetrics(self.label.font())

@@ -114,12 +114,14 @@ def _normalize_vk(vk: int, flags: int, make_code: int) -> int:
 class KeyboardHook:
     """on_hotkey(pressed: bool) fires on the raw-input thread — marshal to Qt yourself."""
 
-    def __init__(self, binding: str, on_hotkey, on_captured=None):
+    def __init__(self, binding: str, on_hotkey, on_captured=None, on_error=None):
         self._vk, self._mods = parse_binding(binding) or (0xA3, 0)
         self._on_hotkey = on_hotkey
         self._on_captured = on_captured
+        self._on_error = on_error  # on_error(message) if the hotkey can't be registered
         self._held = False
         self._capturing = False
+        self._capture_mod: int | None = None  # first modifier pressed while capturing
         self._proc_ref = None  # keep WNDPROC alive
 
     def rebind(self, binding: str) -> bool:
@@ -131,17 +133,32 @@ class KeyboardHook:
         return True
 
     def capture_next(self) -> None:
+        self._capture_mod = None
         self._capturing = True
 
     def cancel_capture(self) -> None:
         self._capturing = False
+        self._capture_mod = None
 
-    def _capture_binding(self, vk: int) -> str | None:
+    def _capture_step(self, vk: int, is_down: bool) -> str | None:
+        """Feed one key event while capturing; returns the binding once decided.
+
+        A modifier alone binds on RELEASE (Right Ctrl tapped by itself); a
+        normal key binds on press together with whatever modifiers are held
+        (Ctrl+Alt+V). Binding modifiers on press made combos impossible: the
+        Ctrl of Ctrl+Alt+V was captured before V was ever pressed.
+        """
+        if vk in MODIFIER_VKS:
+            if is_down:
+                if self._capture_mod is None:
+                    self._capture_mod = vk
+                return None
+            return VK_NAMES.get(vk) if vk == self._capture_mod else None
+        if not is_down:
+            return None
         name = VK_NAMES.get(vk)
         if not name:
             return None
-        if vk in MODIFIER_VKS:
-            return name
         held = _mods_down()
         parts = [p for m, p in ((MOD_CTRL, "Ctrl"), (MOD_ALT, "Alt"), (MOD_SHIFT, "Shift")) if held & m]
         parts.append(name)
@@ -151,10 +168,11 @@ class KeyboardHook:
         try:
             if vk == VK_PACKET:  # synthetic unicode events, never a hotkey
                 return
-            if self._capturing and is_down:
-                binding = self._capture_binding(vk)
+            if self._capturing:
+                binding = self._capture_step(vk, is_down)
                 if binding:
                     self._capturing = False
+                    self._capture_mod = None
                     if self._on_captured:
                         self._on_captured(binding)
                 return
@@ -188,6 +206,11 @@ class KeyboardHook:
     def start(self) -> None:
         threading.Thread(target=self._run, daemon=True, name="rawinput").start()
 
+    def _fail(self, message: str) -> None:
+        # used to fail silently, leaving a dead hotkey and no explanation
+        if self._on_error:
+            self._on_error(message)
+
     def _run(self) -> None:
         # explicit 64-bit-safe signatures (default int conversion truncates handles)
         kernel32 = ctypes.windll.kernel32
@@ -216,8 +239,12 @@ class KeyboardHook:
             0, cls.lpszClassName, None, 0, 0, 0, 0, 0,
             wt.HWND(HWND_MESSAGE), None, cls.hInstance, None,
         )
+        if not hwnd:
+            self._fail("couldn't create the hotkey listener window")
+            return
         rid = RAWINPUTDEVICE(0x01, 0x06, RIDEV_INPUTSINK, hwnd)  # generic keyboard
         if not user32.RegisterRawInputDevices(ctypes.byref(rid), 1, ctypes.sizeof(rid)):
+            self._fail("couldn't register for keyboard input — hotkey won't work")
             return
         msg = wt.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:

@@ -55,8 +55,10 @@ def main() -> None:
     # Hook thread -> Qt thread via signal (QTimer.singleShot from a foreign
     # thread never fires — that bug made rebinding appear dead).
     hook = KeyboardHook(
-        cfg.hotkey, on_hotkey=ctl.on_hotkey, on_captured=ctl.hotkey_captured.emit
+        cfg.hotkey, on_hotkey=ctl.on_hotkey, on_captured=ctl.hotkey_captured.emit,
+        on_error=ctl.hotkey_failed.emit,
     )
+    ctl.hotkey_failed.connect(win.set_hotkey_error)
 
     def on_captured_mainthread(binding: str) -> None:
         if hook.rebind(binding):
@@ -72,6 +74,13 @@ def main() -> None:
     win.pause_toggled.connect(lambda: ctl.set_paused(not ctl.paused))
     win.autopause_toggled.connect(lambda v: (setattr(cfg, "auto_pause_fullscreen", v), cfg.save()))
     win.logging_toggled.connect(ctl.set_logging)
+
+    def save_position(x: int, y: int) -> None:
+        cfg.pill_x, cfg.pill_y = x, y
+        cfg.save()
+
+    win.moved.connect(save_position)
+    win.restore_position(cfg.pill_x, cfg.pill_y)
 
     # ---- teach: fix the last result -> glossary + training data ----
     teach = CorrectionDialog()

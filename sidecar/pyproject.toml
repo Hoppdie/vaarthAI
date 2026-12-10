@@ -8,7 +8,8 @@ dependencies = [
     # torch is installed separately, from the CUDA index (see README):
     #   pip install torch --index-url https://download.pytorch.org/whl/cu129
     # faster-whisper/ctranslate2 is deliberately not used: Windows Smart App
-    # Control blocks its unsigned DLL. torch + transformers ship signed DLLs.
+    # Control blocks its unsigned DLL. torch's DLLs are unsigned as well and
+    # can be blocked by SAC too (see README, Known limitations).
     "transformers>=5",
     "safetensors",
     "accelerate",  # needed by transformers for low_cpu_mem_usage loading

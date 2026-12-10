@@ -76,7 +76,7 @@ Map a word to `""` to switch a built-in off. The *Teach* button writes here for 
 
 ## Known limitations
 
-- **Smart App Control** can block PyTorch's DLLs after some Windows updates (`WinError 4551 … Application Control policy has blocked this file`). Reinstalling torch can help; this is under investigation.
+- **Smart App Control** (Windows 11) can block PyTorch: its DLLs are unsigned, so SAC trusts them only by reputation, and that can change with a Windows update (`WinError 4551 … Application Control policy has blocked this file`). If you hit this, VaarthAI can't load the model on that PC. PCs without Smart App Control are unaffected. A signed ONNX Runtime engine is being evaluated.
 - **Admin windows**: Windows won't let a normal app type into an app running as administrator.
 - **Games** that read raw keyboard input won't receive dictated text.
 - **Long hands-free dictation** (30 s+) is split into chunks; Whisper occasionally repeats a phrase on long, multi-sentence chunks.
@@ -87,6 +87,7 @@ Map a word to `""` to switch a built-in off. The *Teach* button writes here for 
 ```bat
 cd sidecar
 .venv\Scripts\python.exe tests\test_slang.py      :: glossary + teach flow, CPU only
+.venv\Scripts\python.exe tests\test_ui_units.py   :: hotkey capture, settings, widget states, CPU only
 .venv\Scripts\python.exe tests\test_app_e2e.py    :: whole app offscreen; needs the GPU + a mic
 ```
 

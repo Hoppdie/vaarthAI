@@ -37,7 +37,7 @@ Every utterance can become training data — **opt-in** (settings: *Save recordi
 - [x] Teach dialog: corrections stored as `corrected_transcript` (weighted 2× in export) and short slang fixes learned into the glossary
 - [x] Export script → HuggingFace-datasets-ready manifest (`python -m vaarthai_sidecar.export`)
 - [x] Privacy: data/ is gitignored and local; logging off by default with a live settings switch
-- [ ] Low-confidence nudge: currently low-confidence results only linger longer (4 s); no explicit review prompt yet
+- [x] Low-confidence nudge: results below 0.6 confidence linger 4 s and light the Teach pen amber until fixed or superseded
 
 **Accept when:** after a week of normal use, the export script produces a clean dataset manifest with flagged/corrected pairs.
 

@@ -32,6 +32,7 @@ class Controller(QObject):
     # internal: marshal hook-thread callbacks onto the Qt main thread
     _hotkey_signal = Signal(bool)
     hotkey_captured = Signal(str)  # emitted (thread-safe) when rebind capture fires
+    hotkey_failed = Signal(str)    # emitted (thread-safe) if the hotkey can't register
 
     def __init__(self, cfg: Settings):
         super().__init__()

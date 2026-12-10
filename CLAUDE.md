@@ -2,7 +2,7 @@
 
 Free, local, open-source voice dictation for Windows. English + Tamil + Tanglish speech → English text, typed system-wide. Engine: **torch + transformers Whisper large-v3, fp16 CUDA**. Stack: pure Python (PySide6 shell + engine in one process).
 
-**HARD CONSTRAINT — Smart App Control (SAC).** The primary dev machine runs SAC, which blocks unsigned DLLs and ALL locally-compiled binaries. Banned: Rust/C/C++ build outputs, faster-whisper/ctranslate2, numba/llvmlite. Known-good wheels: torch (cu129 index), transformers, safetensors, tokenizers, PySide6, sounddevice, onnxruntime, numpy, av. SAC verdicts can change after Windows updates (torch was blocked once): bare-import-test any new native wheel before building on it.
+**HARD CONSTRAINT — Smart App Control (SAC).** The primary dev machine runs SAC, which blocks unsigned DLLs and ALL locally-compiled binaries. Banned: Rust/C/C++ build outputs, faster-whisper/ctranslate2, numba/llvmlite. Known-good (bare-import-tested Dec 2026): transformers, safetensors, tokenizers, PySide6, sounddevice, onnxruntime (Microsoft-signed), numpy, av. **torch is now BLOCKED**: its DLLs are unsigned and only ran while SAC's cloud reputation allowed them; a Windows update revoked that (WinError 4551). Prefer signed binaries; bare-import-test any new native wheel before building on it.
 
 ## Ground rules
 - Do what's asked; nothing more. Read a file before editing it. Keep files under ~500 lines.
@@ -13,6 +13,7 @@ Free, local, open-source voice dictation for Windows. English + Tamil + Tanglish
 - `sidecar/vaarthai_app/` — PySide6 app: Raw Input hotkey, Liquid Glass widget (`glass.py`, `controls.py`, `widget.py`), Teach dialog, tray, injection, controller, slang glossary.
 - `sidecar/vaarthai_sidecar/` — engine (torch/transformers), mic capture, SQLite datastore, export, CLI, legacy stdio server.
 - `sidecar/tests/test_slang.py` — CPU-only glossary + Teach tests; run after glossary/controller changes.
+- `sidecar/tests/test_ui_units.py` — CPU-only hotkey capture, settings and widget-state tests; run after UI/hotkey changes.
 - `sidecar/tests/test_app_e2e.py` — offscreen full-app test (needs GPU + mic); run after any engine/controller change.
 - `sidecar/.venv/` — venv on a system (python.org) Python, not uv-managed.
 - `docs/` — ARCHITECTURE, ROADMAP, FINETUNING, UI-DESIGN.

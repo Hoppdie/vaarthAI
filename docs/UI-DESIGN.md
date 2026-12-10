@@ -53,10 +53,11 @@ screen shares.
 | Loading | pulsing mic badge, "Starting engine…" |
 | Idle | "Hold Right Ctrl to talk"; ⋯ menu; pen if there's a result to teach against |
 | Recording | red badge, live 9-bar waveform, red glow ring; latch adds a pulsing ring |
-| Transcribing | "Transcribing…" |
-| Done | result text (bright) + flag + pen; lingers 1.6 s, 4 s if confidence < 0.6 |
+| Transcribing | "Transcribing…" + a quarter-arc orbiting the badge |
+| Done | result text (bright) + flag + pen; lingers 1.6 s. Below 0.6 confidence: lingers 4 s and the pen turns amber (nudge) until taught or the next recording |
 | Error | message; clears after 2.8 s unless the engine itself failed |
 | Paused | window at 55 % opacity, "Paused" |
+| Hotkey failed | "Hotkey unavailable — restart VaarthAI" replaces the idle hint (sticky) |
 
 ## Motion
 
@@ -64,6 +65,8 @@ screen shares.
   was dragged near the top of the screen); the pill never moves. 180 ms
   opacity fade — opacity-only, so it suits reduced-motion users too.
 - No bounce, no decorative motion.
+- The pill remembers where you dragged it (falls back to bottom centre if that
+  spot is no longer on any screen).
 
 ## Typography
 

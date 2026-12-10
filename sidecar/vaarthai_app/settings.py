@@ -2,7 +2,7 @@
 
 import json
 import os
-from dataclasses import dataclass, asdict, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 DEFAULTS = {
@@ -14,7 +14,18 @@ DEFAULTS = {
     # opt-in: saving recordings + transcripts to data/ for fine-tuning is
     # never on silently (settings panel: "Save recordings for training")
     "logging_enabled": False,
+    # pill's top-left on screen after the user drags it; -1 = bottom centre
+    "pill_x": -1,
+    "pill_y": -1,
 }
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Write via a temp file + rename, so a crash mid-save can't leave a
+    truncated file behind (which would silently reset settings/glossary)."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
 
 
 @dataclass
@@ -25,6 +36,8 @@ class Settings:
     tap_threshold_ms: int = DEFAULTS["tap_threshold_ms"]
     double_tap_ms: int = DEFAULTS["double_tap_ms"]
     logging_enabled: bool = DEFAULTS["logging_enabled"]
+    pill_x: int = DEFAULTS["pill_x"]
+    pill_y: int = DEFAULTS["pill_y"]
 
     @staticmethod
     def path() -> Path:
@@ -46,4 +59,4 @@ class Settings:
             return cls()
 
     def save(self) -> None:
-        self.path().write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+        write_atomic(self.path(), json.dumps(asdict(self), indent=2))

@@ -5,7 +5,8 @@ switch, keycap. These are fills inside a glass surface, never glass themselves.
 import math
 import time
 
-from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRectF, Qt, QTimer, Property, Signal
+from PySide6.QtCore import (QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF, Qt, QTimer,
+                            Property, Signal)
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QPushButton, QWidget
 
@@ -29,7 +30,9 @@ class Badge(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedSize(30, 30)
+        # 34px box for a 30px badge: the hands-free ring is drawn 2px outside
+        # the badge and was clipped to broken arcs in a 30px box
+        self.setFixedSize(34, 34)
         self.state = "loading"
         self.latched = False
         self._phase = 0.0
@@ -38,7 +41,7 @@ class Badge(QWidget):
 
     def _tick(self):
         self._phase += 0.05
-        if self.state == "loading" or self.latched:
+        if self.state in ("loading", "transcribing") or self.latched:
             self.update()
 
     def set_state(self, state: str):
@@ -48,6 +51,7 @@ class Badge(QWidget):
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        p.translate(2, 2)  # badge geometry below is in 30px space; ring uses the margin
         r = QRectF(1, 1, 28, 28)
 
         if self.state == "recording":
@@ -81,6 +85,13 @@ class Badge(QWidget):
         path.arcTo(QRectF(cx - 6, 8, 12, 11), 180, 180)
         p.drawPath(path)
         p.drawLine(cx, 19, cx, 22)
+
+        # transcribing: a quarter-arc orbiting the badge, so "working" reads
+        # at a glance without a separate spinner widget
+        if self.state == "transcribing":
+            p.setPen(QPen(TEXT_HI, 1.6, Qt.SolidLine, Qt.RoundCap))
+            start = int(-self._phase * 360 * 16 * 1.6) % (360 * 16)
+            p.drawArc(QRectF(2, 2, 26, 26), start, 90 * 16)
 
         # latch ring
         if self.latched:
@@ -140,7 +151,7 @@ class Waveform(QWidget):
 
 
 class IconButton(QPushButton):
-    """Ghost circular button with a painter-drawn icon ('dots' | 'flag')."""
+    """Ghost circular button with a painter-drawn icon ('dots' | 'flag' | 'pen')."""
 
     def __init__(self, kind: str, parent=None):
         super().__init__(parent)
@@ -149,23 +160,39 @@ class IconButton(QPushButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setFlat(True)
         self.active = False
+        self.accent = REC  # colour while active (WARN for the low-confidence nudge)
         self.setStyleSheet("QPushButton{border:none;background:transparent;}")
 
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        if self.underMouse():
-            p.setBrush(QColor(255, 255, 255, 33))
+        if self.underMouse() or self.active:
+            tint = QColor(self.accent if self.active else QColor(255, 255, 255))
+            tint.setAlpha(46 if self.active else 33)
+            p.setBrush(tint)
             p.setPen(Qt.NoPen)
             p.drawEllipse(self.rect().adjusted(1, 1, -1, -1))
-        color = REC if self.active else (TEXT_HI if self.underMouse() else TEXT_LOW)
+        color = self.accent if self.active else (TEXT_HI if self.underMouse() else TEXT_LOW)
         p.setPen(QPen(color, 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         c = self.rect().center()
         if self.kind == "pen":
-            x, y = c.x() - 5, c.y() + 5
-            p.drawLine(x, y, x + 8, y - 8)          # shaft
-            p.drawLine(x + 8, y - 8, x + 10, y - 10)  # tip
-            p.drawLine(x, y, x - 1, y + 1)
+            # pencil at 45°: outlined body, pointed nib, eraser band
+            p.save()
+            p.translate(c.x() + 0.5, c.y() + 0.5)
+            p.rotate(-45)
+            body = QPainterPath()
+            body.moveTo(-8, 0)          # nib point
+            body.lineTo(-4.5, -2.6)
+            body.lineTo(6.5, -2.6)
+            body.lineTo(6.5, 2.6)
+            body.lineTo(-4.5, 2.6)
+            body.closeSubpath()
+            p.setPen(QPen(color, 1.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(body)
+            p.drawLine(QPointF(-4.5, -2.6), QPointF(-4.5, 2.6))  # where the wood meets the nib
+            p.drawLine(QPointF(4, -2.6), QPointF(4, 2.6))        # eraser band
+            p.restore()
         elif self.kind == "dots":
             p.setBrush(color)
             for dx in (-5, 0, 5):

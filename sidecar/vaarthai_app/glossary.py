@@ -18,6 +18,8 @@ import os
 import re
 from pathlib import Path
 
+from .settings import write_atomic
+
 # Romanized spellings Whisper actually emits, incl. common variants. Only words
 # that never occur in normal English output — "mass", "scene", "sari" etc. are
 # left out because rewriting them would corrupt real English.
@@ -149,7 +151,7 @@ class Glossary:
         Raises ValueError rather than overwrite a hand-edited file that has a typo."""
         raw = self._load_user(strict=True)
         raw[heard.strip().strip(_PUNCT).lower()] = meaning.strip()
-        _path().write_text(json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")
+        write_atomic(_path(), json.dumps(raw, indent=2, ensure_ascii=False))
         self._mtime = None  # force reload on next apply()
 
     def apply(self, text: str) -> str:

@@ -7,7 +7,9 @@ One process, one job: hotkey → mic audio → Whisper → English text typed in
 > unsigned binaries (every `cargo build` output), so the shell was rewritten in
 > pure Python running under the signed Python interpreter. The old shell is in
 > git history (`git log -- src-tauri`). The same constraint rules out
-> faster-whisper/ctranslate2 (unsigned DLL); torch + transformers DLLs are signed.
+> faster-whisper/ctranslate2 (unsigned DLL). torch's DLLs are unsigned too: they ran
+> only while SAC's cloud reputation allowed them, and a Windows update revoked that
+> (Dec 2026). A Microsoft-signed ONNX Runtime backend is the candidate replacement.
 
 ```
 ┌──────────────────────────────────────────────────────────┐
