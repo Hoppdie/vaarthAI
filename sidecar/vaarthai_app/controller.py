@@ -15,8 +15,8 @@ from dataclasses import dataclass, field
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from . import fullscreen, inject
-from .diagnostics import ErrorInfo, error_info, private_words
+from . import fullscreen, inject, log
+from .diagnostics import STAGES, ErrorInfo, error_info, private_words
 from .glossary import Glossary
 from .history import Entry, SessionHistory
 from .library import Library
@@ -65,7 +65,9 @@ class Controller(QObject, Library):
     _hotkey_signal = Signal(bool, float)
     _chord_signal = Signal()
     _finished = Signal(object)
+    _loaded = Signal()
     hotkey_captured = Signal(str)  # emitted (thread-safe) when rebind capture fires
+    hotkey_refused = Signal(str)   # emitted (thread-safe) for a key that can't be the shortcut
     hotkey_failed = Signal(str)    # emitted (thread-safe) if the hotkey can't register
 
     def __init__(self, cfg: Settings):
@@ -84,6 +86,7 @@ class Controller(QObject, Library):
         self._away = False                # PC locked
         self.latched = False
         self.glossary = Glossary()
+        self._glossary_told = ""          # the glossary.json mistake already reported
         self.session = SessionHistory()
         self.last_entry: Entry | None = None
         self.hook = None                  # KeyboardHook, to check the physical key
@@ -113,9 +116,13 @@ class Controller(QObject, Library):
         self._hotkey_signal.connect(self._on_hotkey_main)
         self._chord_signal.connect(self._on_chord_main)
         self._finished.connect(self._on_finished)
+        self._loaded.connect(self._on_loaded)
 
     def _note_error(self, stage: str, exc: BaseException) -> None:
         """Remember what went wrong for "Report a problem", scrubbed at once."""
+        log.write(stage, exc)
+        if stage not in STAGES:
+            return
         self.last_error = error_info(stage, exc, self._private)
 
     # ---------- lifecycle ----------
@@ -136,17 +143,33 @@ class Controller(QObject, Library):
 
             engine = Engine(model_size=self.cfg.model)
             self.recorder = Recorder()
-            if self.cfg.logging_enabled:
-                self._open_store()
             self.engine = engine
             self.engine_state = "ready"
             self.ready.emit(self.cfg.model, engine.device)
             self.state_changed.emit("idle")
+            self._loaded.emit()
         except Exception as e:
             self.engine_state = "failed"
             self._note_error("engine", e)
             self.error.emit(f"engine failed: {e.__class__.__name__}: {e}")
             self.state_changed.emit("error")
+
+    def _on_loaded(self) -> None:
+        """Dictation works now; what is left can fail without stopping it."""
+        if self.cfg.logging_enabled and self.store is None:
+            try:
+                self._open_store()
+            except Exception as e:
+                self._note_error("store", e)
+                self.error.emit(f"couldn't open data store: {e}")
+                self.logging_changed.emit(False)
+        self._check_glossary()
+
+    def _check_glossary(self) -> None:
+        problem = self.glossary.check()
+        if problem and problem != self._glossary_told:
+            self.error.emit(f"word list problem: {problem}")
+        self._glossary_told = problem
 
     # ---------- hotkey state machine (hold=PTT, double-tap=toggle) ----------
 
@@ -340,6 +363,7 @@ class Controller(QObject, Library):
             self.session.add(self.last_entry)
             self.dictated.emit(self.last_entry)
             self.history_changed.emit()
+            QTimer.singleShot(1700, self._check_glossary)  # after the result has been shown
         # the user may already be dictating the next one; don't clobber its
         # "recording" UI. The text is in the session history either way.
         busy = self._recording_active()
@@ -391,7 +415,7 @@ class Controller(QObject, Library):
             self.fs_paused = fs
             if fs:
                 self._set_latched(False)
-                self._cancel_recording()
+                self._stop_and_transcribe(deliver=False)  # keep the words, type nothing over the video
             self.paused_changed.emit(self.effective_paused())
 
     # ---------- microphone ----------

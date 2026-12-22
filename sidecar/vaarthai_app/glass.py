@@ -74,8 +74,8 @@ def transparency_enabled() -> bool:
         return True
 
 
-def exclude_from_capture(hwnd: int) -> bool:
-    return bool(ctypes.windll.user32.SetWindowDisplayAffinity(wt.HWND(int(hwnd)), WDA_EXCLUDEFROMCAPTURE))
+def exclude_from_capture(hwnd: int, on: bool = True) -> bool:
+    return bool(ctypes.windll.user32.SetWindowDisplayAffinity(wt.HWND(int(hwnd)), WDA_EXCLUDEFROMCAPTURE if on else 0))
 
 
 def _shrink(img: QImage) -> np.ndarray:
@@ -389,13 +389,27 @@ class GlassHost(QWidget):
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.sampler = BackdropSampler(self)
+        self.show_in_recordings = False
 
     def showEvent(self, e):
         super().showEvent(e)
+        self.apply_glass()
+
+    def set_show_in_recordings(self, on: bool) -> None:
+        self.show_in_recordings = on
+        if self.isVisible():
+            self.apply_glass()
+
+    def apply_glass(self) -> None:
         # without capture exclusion the sampler would grab (and blur) itself
-        self.sampler.active = transparency_enabled() and exclude_from_capture(self.winId())
+        frosted = transparency_enabled() and not self.show_in_recordings
+        self.sampler.active = exclude_from_capture(self.winId(), frosted) and frosted
         if self.sampler.active:
             self.sampler.start()
+        else:
+            self.sampler.stop()
+            self.sampler.image = None
+        self.update()
 
     def hideEvent(self, e):
         super().hideEvent(e)

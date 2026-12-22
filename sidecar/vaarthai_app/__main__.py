@@ -2,12 +2,13 @@
 
 import sys
 
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QApplication
 
+from . import instance, log
 from .controller import Controller
-from .hotkey_hook import KeyboardHook
-from .settings import Settings
+from .hotkey_hook import KeyboardHook, parse_binding
+from .settings import DEFAULTS, Settings
 from .tray import Tray, _make_icon
 from .widget import GlassWindow
 from .window import FullWindow
@@ -17,14 +18,24 @@ from .window.problems import explain, not_typed_short
 
 
 class Relay(QObject):
-    """Errors come from worker threads; only a QObject's method is moved to the UI thread."""
+    """Things that happen on other threads; only a QObject's method is moved to the UI thread."""
 
-    def __init__(self, win):
-        super().__init__(win)
-        self._win = win
+    started_again = Signal()  # VaarthAI was started while already running
+
+    def __init__(self):
+        super().__init__()
+        self.win = self.full = None
 
     def on_error(self, raw: str) -> None:
-        self._win.show_error(*explain(raw))
+        self.win.show_error(*explain(raw))
+
+    def on_refused(self, why: str) -> None:
+        if why == "cancel":
+            self.relabel()
+            return
+        note = {"typing": "Add Ctrl, Alt or Shift to that key", "unsupported": "That key can’t be used"}[why]
+        self.win.show_note(note)
+        self.full.show_note(note)
 
 
 def prettify(code: str) -> str:
@@ -37,15 +48,11 @@ def prettify(code: str) -> str:
 
 
 def main() -> None:
-    # Single-instance guard: a second launch exits instead of stacking widgets.
     import ctypes
 
-    # use_last_error: a bare GetLastError() call can see an error code already
-    # clobbered by ctypes' own Win32 calls in between
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.CreateMutexW(None, False, "VaarthAI-single-instance")
-    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
-        print("VaarthAI is already running (check the tray).")
+    log.install()
+    relay = Relay()
+    if not instance.first(relay.started_again.emit):
         sys.exit(0)
 
     # own taskbar button and icon instead of Python's
@@ -55,6 +62,8 @@ def main() -> None:
     app.setApplicationName("VaarthAI")
 
     cfg = Settings.load()
+    if parse_binding(cfg.hotkey) is None:  # hand-edited to something that isn't a key
+        cfg.hotkey = DEFAULTS["hotkey"]
     win = GlassWindow()
     ctl = Controller(cfg)
 
@@ -63,7 +72,7 @@ def main() -> None:
     ctl.level.connect(win.wave.set_level)
     ctl.result.connect(win.show_result)
     ctl.undelivered.connect(lambda entry, why: win.show_undelivered(entry.text, *not_typed_short(why)))
-    relay = Relay(win)
+    relay.win = win
     ctl.error.connect(relay.on_error)
     ctl.ready.connect(win.set_ready_hint)
     ctl.latched_changed.connect(win.set_latched)
@@ -74,10 +83,11 @@ def main() -> None:
     # thread never fires — that bug made rebinding appear dead).
     hook = KeyboardHook(
         cfg.hotkey, on_hotkey=ctl.on_hotkey, on_captured=ctl.hotkey_captured.emit,
-        on_error=ctl.hotkey_failed.emit, on_chord=ctl.on_chord,
+        on_error=ctl.hotkey_failed.emit, on_chord=ctl.on_chord, on_refused=ctl.hotkey_refused.emit,
     )
     ctl.hook = hook
     ctl.hotkey_failed.connect(win.set_hotkey_error)
+    ctl.hotkey_refused.connect(relay.on_refused)
 
     def on_captured_mainthread(binding: str) -> None:
         if hook.rebind(binding):
@@ -106,7 +116,8 @@ def main() -> None:
         entry = ctl.last_entry
         if entry is None:
             return
-        dialog = FixDialog(None, entry.id, entry.text, entry.saved)
+        # win holds it: a window without a parent dies with its last Python reference
+        win.fix_dialog = dialog = FixDialog(None, entry.id, entry.text, entry.saved)
         dialog.submitted.connect(lambda uid, typed, fixed, learn: ctl.teach(typed, fixed, uid, learn))
         dialog.open()
 
@@ -133,6 +144,16 @@ def main() -> None:
         full.open(near=win.frameGeometry())
 
     win.open_full_requested.connect(open_full)
+    relay.full = full
+    relay.relabel = lambda: [w.set_hotkey_label(prettify(cfg.hotkey)) for w in (win, full)]
+    relay.started_again.connect(open_full)
+
+    def show_in_recordings(on: bool) -> None:
+        cfg.show_in_recordings = on
+        ctl.save_settings()
+        win.set_show_in_recordings(on)
+
+    win.set_show_in_recordings(cfg.show_in_recordings)
 
     # ---- tray ----
     tray = Tray(
@@ -140,6 +161,8 @@ def main() -> None:
         on_pause=ctl.toggle_pause,
         on_settings=lambda: (win.show(), win.toggle_settings() if not win.settings_open else None),
         on_quit=app.quit,
+        on_recordings=show_in_recordings,
+        in_recordings=cfg.show_in_recordings,
         parent=win,
     )
     ctl.paused_changed.connect(tray.set_paused)

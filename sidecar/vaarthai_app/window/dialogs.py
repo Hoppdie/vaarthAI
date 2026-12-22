@@ -5,7 +5,7 @@ starts from the whole sentence, and says before saving what will be learned.
 """
 
 from PySide6.QtCore import Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QFont, QGuiApplication
+from PySide6.QtGui import QDesktopServices, QFont, QGuiApplication, QTextCursor
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QPlainTextEdit, QVBoxLayout
 
 from ..library import Library
@@ -155,7 +155,8 @@ class FixDialog(_Sheet):
         self.add_buttons(cancel, self.save)
         self.editor.entered.connect(self._submit)
         self.editor.textChanged.connect(self._refresh)
-        self.editor.selectAll()
+        # not selectAll(): typing just the right word would replace the whole sentence
+        self.editor.moveCursor(QTextCursor.End)
         self.editor.setFocus()
         self._refresh()
 
@@ -166,10 +167,13 @@ class FixDialog(_Sheet):
         now = self._corrected()
         changed = bool(now) and now != self._typed.strip()
         pair = Library.rule_from(self._typed, now) if changed else None
-        self.save.setEnabled(changed)
+        lone = changed and _lost_sentence(self._typed, now)
+        self.save.setEnabled(changed and not lone)
         self.learn.setVisible(pair is not None)
         kept = "The corrected text is kept with its recording." if self._saved else ""
-        if pair:
+        if lone:
+            note = "Keep the rest of the sentence, and change only the wrong word in it."
+        elif pair:
             self.learn.setText(f"From now on, use “{_short(pair[1])}” instead of “{_short(pair[0])}”")
             if self.learn.isChecked():
                 note = "Untick this if the word is right in other sentences. You can remove it in Dictionary."
@@ -188,6 +192,13 @@ class FixDialog(_Sheet):
             learn = not self.learn.isHidden() and self.learn.isChecked()
             self.submitted.emit(self._id, self._typed, self._corrected(), learn)
             self.accept()
+
+
+def _lost_sentence(typed: str, now: str) -> bool:
+    """A long sentence replaced by a word or two it didn't contain: someone typed
+    only the right word. Shortening a sentence keeps some of its own words."""
+    before, after = typed.lower().split(), now.lower().split()
+    return len(before) >= 4 and len(after) * 3 <= len(before) and not set(before) & set(after)
 
 
 def _short(words: str) -> str:

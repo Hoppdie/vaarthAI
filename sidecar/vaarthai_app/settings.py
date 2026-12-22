@@ -20,6 +20,7 @@ DEFAULTS = {
     "pill_y": -1,
     "microphone": "",        # input device name; "" = whatever Windows uses
     "setup_done": False,     # the full window's Get started list was dismissed
+    "show_in_recordings": False,  # pill visible in screenshots, without the frosted glass
     "window_place": "",      # full window's saveGeometry(), base64
 }
 
@@ -64,6 +65,7 @@ class Settings:
     pill_y: int = DEFAULTS["pill_y"]
     microphone: str = DEFAULTS["microphone"]
     setup_done: bool = DEFAULTS["setup_done"]
+    show_in_recordings: bool = DEFAULTS["show_in_recordings"]
     window_place: str = DEFAULTS["window_place"]
 
     @staticmethod
@@ -75,7 +77,7 @@ class Settings:
     @classmethod
     def load(cls) -> "Settings":
         try:
-            data = json.loads(cls.path().read_text(encoding="utf-8"))
+            data = json.loads(cls.path().read_text(encoding="utf-8-sig"))
             # drop hand-edited values of the wrong type (a string double_tap_ms
             # would crash QTimer later) instead of discarding the whole file
             return cls(**{

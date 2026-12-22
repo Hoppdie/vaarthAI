@@ -69,6 +69,7 @@ class GlassWindow(GlassHost):
         self.paused = False
         self.settings_open = False
         self._panel_above = True
+        self._stepped = 0        # how far the pill moved to make room for the panel
         self._engine_ok = False  # set by set_ready_hint once the model loads
         self._drag_at: QPoint | None = None
         self._hotkey_label = "Right Ctrl"
@@ -193,7 +194,8 @@ class GlassWindow(GlassHost):
 
     def restore_position(self, x: int, y: int) -> None:
         """Pill top-left from settings; -1 means never dragged."""
-        self._saved_pill = QPoint(x, y) if x >= 0 and y >= 0 else None
+        # negative is fine: a monitor can be left of or above the main one
+        self._saved_pill = None if (x, y) == (-1, -1) else QPoint(x, y)
 
     def _place_saved(self) -> bool:
         # only if the pill would still be fully on a screen (monitor unplugged,
@@ -258,11 +260,16 @@ class GlassWindow(GlassHost):
         # the panel grows out of the pill: upward (the pill lives at the screen
         # bottom), downward only if the user dragged the pill near the top
         pill_top = self.mapToGlobal(self.pill.pos()).y()
-        self._panel_above = pill_top - GAP - ph >= self.screen().availableGeometry().top()
+        area = self.screen().availableGeometry()
+        above, below = pill_top - GAP - area.top(), area.bottom() - (pill_top + PILL_H + GAP)
+        self._panel_above = above >= ph or above >= below
+        # a small screen with the pill in the middle: neither side is tall enough,
+        # so the pill steps aside while the panel is open
+        self._stepped = min(0, below - ph) if not self._panel_above else max(0, ph - above)
         root = self.layout()
         root.insertWidget(0 if self._panel_above else 1, self.panel)
         new_h = self._collapsed_h() + GAP + ph
-        y = self.y() - (ph + GAP) if self._panel_above else self.y()
+        y = (self.y() - (ph + GAP) if self._panel_above else self.y()) + self._stepped
         self._set_height_keep(new_h, y)
         root.activate()
 
@@ -289,7 +296,8 @@ class GlassWindow(GlassHost):
             self.sampler.refresh()
         else:
             ph = self.panel.height()
-            y = self.y() + ph + GAP if self._panel_above else self.y()
+            y = (self.y() + ph + GAP if self._panel_above else self.y()) - self._stepped
+            self._stepped = 0
             self.layout().removeWidget(self.panel)
             self._set_height_keep(self._collapsed_h(), y)
         self.update()
@@ -343,6 +351,7 @@ class GlassWindow(GlassHost):
         self.pill.set_held(False)
         if self._dragged:
             self._dragged = False
+            self._stepped = 0       # where the user puts it is where it stays
             pill = self.mapToGlobal(self.pill.pos())
             self._saved_pill = pill
             self.moved.emit(pill.x(), pill.y())

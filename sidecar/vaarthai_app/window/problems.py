@@ -13,6 +13,8 @@ _KNOWN = (
      "Check the internet connection, then restart VaarthAI. The download needs about 3.5 GB of free space."),
     (r"^engine failed", "The speech model couldn’t start",
      "Restart VaarthAI. If it happens again, report the problem and include the technical details."),
+    (r"^word list problem", "Your word list has a mistake in it",
+     "Open Dictionary to see where. Until it is fixed, only the included words are used."),
     (r"stopped sending", "The microphone stopped working",
      "Check that it is connected, then dictate again. What it heard is in Last result."),
     (r"^stopped after", "Stopped after 10 minutes", "What you said is in Last result."),

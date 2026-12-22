@@ -113,6 +113,7 @@ class Glossary:
         self._mtime: float | None = None
         self._pattern: re.Pattern | None = None
         self._mapping: dict[str, str] = {}
+        self.problem = ""  # what is wrong with glossary.json, "" if nothing
         self._user: set[str] = set()  # keys the user chose, applied whatever the capitals
         try:
             p = _path()
@@ -125,7 +126,7 @@ class Glossary:
         """User glossary.json; with strict, a malformed file raises instead of
         reading as empty (so a typo doesn't silently drop every user word)."""
         try:
-            raw = json.loads(_path().read_text(encoding="utf-8"))
+            raw = json.loads(_path().read_text(encoding="utf-8-sig"))  # some editors add a BOM
         except FileNotFoundError:
             return {}
         except Exception:
@@ -145,18 +146,21 @@ class Glossary:
             mtime = 0.0  # no file: built-ins only
         if mtime == self._mtime:
             return
+        self._mtime, self.problem = mtime, ""
         try:
             user = {
                 str(k).strip().lower(): str(v).strip()
                 for k, v in self._load_user(strict=True).items()
                 if str(k).strip() and not str(k).startswith("_")
             }
-        except Exception:
-            return  # malformed json: keep last good mapping, retry on next save
+        except Exception as e:
+            self.problem = str(e) if isinstance(e, ValueError) else ""
+            if self._mapping:
+                return  # malformed json: keep last good mapping, retry on next save
+            user = {}  # nothing loaded yet: the built-in words still work
         mapping = {**BUILTIN, **user}
         self._mapping = {k: v for k, v in mapping.items() if v}  # "" disables
         self._user = set(user)
-        self._mtime = mtime
         if self._mapping:
             # longest keys first so "vera level" wins over "vera"
             keys = sorted(self._mapping, key=len, reverse=True)
@@ -166,6 +170,11 @@ class Glossary:
             )
         else:
             self._pattern = None
+
+    def check(self) -> str:
+        """Read the file now if it changed; returns what is wrong with it, or ""."""
+        self._reload_if_changed()
+        return self.problem
 
     def user_words(self) -> dict[str, str]:
         """The user's entries as stored ("" = built-in switched off).

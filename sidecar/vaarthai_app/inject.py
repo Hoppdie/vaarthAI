@@ -22,6 +22,7 @@ user32.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
 user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
 user32.GetClassNameW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
 user32.GetWindowLongW.argtypes = [wt.HWND, ctypes.c_int]
+user32.IsWindow.argtypes = [wt.HWND]
 
 WM_CHAR = 0x0102
 GWL_STYLE, ES_PASSWORD = -16, 0x0020
@@ -119,6 +120,18 @@ def type_text(text: str, target: int | None = None, allowed=lambda: True,
                 raise NotTyped("stopped")
             if target is not None and foreground_window() != target:
                 raise NotTyped("moved")
-        if not user32.PostMessageW(hwnd, WM_CHAR, units[i] | (units[i + 1] << 8), 1):
-            denied = ctypes.get_last_error() == ERROR_ACCESS_DENIED
-            raise NotTyped("admin" if denied else "nowhere")
+        _post(hwnd, units[i] | (units[i + 1] << 8))
+
+
+def _post(hwnd: int, unit: int) -> None:
+    """One character. A busy app can have a full message queue for a moment;
+    giving up at once would cut the sentence off in the middle."""
+    for attempt in range(40):
+        if user32.PostMessageW(hwnd, WM_CHAR, unit, 1):
+            return
+        if ctypes.get_last_error() == ERROR_ACCESS_DENIED:
+            raise NotTyped("admin")
+        if not user32.IsWindow(hwnd):
+            break
+        time.sleep(0.05)
+    raise NotTyped("nowhere")

@@ -27,7 +27,8 @@ def _make_icon(active: bool = True) -> QIcon:
 
 
 class Tray(QSystemTrayIcon):
-    def __init__(self, on_open, on_pause, on_settings, on_quit, parent=None):
+    def __init__(self, on_open, on_pause, on_settings, on_quit, on_recordings=None, in_recordings=False,
+                 parent=None):
         super().__init__(_make_icon(), parent)
         self.setToolTip("VaarthAI — local dictation")
         menu = QMenu()
@@ -36,6 +37,11 @@ class Tray(QSystemTrayIcon):
         self.pause_action = menu.addAction("Pause dictation")
         self.pause_action.triggered.connect(on_pause)
         menu.addAction("Settings").triggered.connect(on_settings)
+        if on_recordings:
+            show = menu.addAction("Show the pill in screenshots and recordings")
+            show.setCheckable(True)
+            show.setChecked(in_recordings)
+            show.toggled.connect(on_recordings)
         menu.addSeparator()
         menu.addAction("Quit VaarthAI").triggered.connect(on_quit)
         self._menu = menu  # setContextMenu doesn't take ownership; keep it alive

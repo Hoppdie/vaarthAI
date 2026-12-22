@@ -7,7 +7,7 @@ Raw Input only OBSERVES the keyboard on a message-only window: it cannot
 delay, block, or eat anyone's keystrokes, ever.
 
 Tradeoff: capture-for-rebind can't suppress the pressed key (harmless).
-Public API: KeyboardHook(binding, on_hotkey, on_captured, on_error, on_chord),
+Public API: KeyboardHook(binding, on_hotkey, on_captured, on_error, on_chord, on_refused),
 start()/rebind()/capture_next()/cancel_capture()/key_is_down()/release_lost(),
 parse_binding().
 """
@@ -26,6 +26,7 @@ RIDEV_INPUTSINK = 0x00000100
 RID_INPUT = 0x10000003
 HWND_MESSAGE = -3
 VK_PACKET = 0xE7
+VK_ESCAPE = 0x1B
 
 MOD_CTRL, MOD_ALT, MOD_SHIFT = 1, 2, 4
 
@@ -116,7 +117,8 @@ def _normalize_vk(vk: int, flags: int, make_code: int) -> int:
 class KeyboardHook:
     """on_hotkey(pressed: bool) fires on the raw-input thread — marshal to Qt yourself."""
 
-    def __init__(self, binding: str, on_hotkey, on_captured=None, on_error=None, on_chord=None):
+    def __init__(self, binding: str, on_hotkey, on_captured=None, on_error=None, on_chord=None,
+                 on_refused=None):
         self._vk, self._mods = parse_binding(binding) or (0xA3, 0)
         self._on_hotkey = on_hotkey
         self._on_captured = on_captured
@@ -124,6 +126,7 @@ class KeyboardHook:
         # on_chord(): another key was pressed while a bare-modifier hotkey is held,
         # so this is a shortcut like Ctrl+C and not dictation
         self._on_chord = on_chord
+        self._on_refused = on_refused  # on_refused("cancel" | "typing" | "unsupported") while capturing
         self._held = False
         self._capturing = False
         self._capture_mod: int | None = None  # first modifier pressed while capturing
@@ -176,15 +179,27 @@ class KeyboardHook:
             return None
         if not is_down:
             return None
+        held = _mods_down()
+        if vk == VK_ESCAPE and not held:
+            self.cancel_capture()
+            self._refuse("cancel")
+            return None
+        if name and not held and name.startswith(("Key", "Digit", "Space", "Numpad")):
+            self._refuse("typing")  # every "a" typed anywhere would open the microphone
+            return None
         if not name:
+            self._refuse("unsupported")
             # Ctrl + a key we can't bind: its release must not bind plain Ctrl
             if self._capture_mod is not None:
                 self._capture_mod = _SPOILED
             return None
-        held = _mods_down()
         parts = [p for m, p in ((MOD_CTRL, "Ctrl"), (MOD_ALT, "Alt"), (MOD_SHIFT, "Shift")) if held & m]
         parts.append(name)
         return "+".join(parts)
+
+    def _refuse(self, why: str) -> None:
+        if self._on_refused:
+            self._on_refused(why)
 
     def _on_key(self, vk: int, is_down: bool) -> None:
         try:

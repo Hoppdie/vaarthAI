@@ -57,7 +57,8 @@ This app listens to a key, uses the microphone, reads the screen behind its pill
 - **Recordings are off** until you turn on *Save recordings on this PC*. Then audio, text and time are kept in `%LOCALAPPDATA%\VaarthAI\data`, and you can delete them in **History**. Until then, history is kept in memory and gone when you quit.
 - **Microphone:** open only while you hold the key or talk hands-free. It closes when you lock the PC, and after 10 minutes.
 - **Keyboard:** VaarthAI watches for its shortcut using Windows Raw Input. Other keys are not stored or sent, and it can't block or change your typing.
-- **Screen:** to look like frosted glass, the pill copies the small area behind itself several times a second, blurs it and paints it. The copy stays in memory and is never saved. For this to work the pill hides itself from screenshots and screen sharing. The full window doesn't.
+- **Screen:** to look like frosted glass, the pill copies the small area behind itself several times a second, blurs it and paints it. The copy stays in memory and is never saved. While the glass effect is on, the pill hides itself from screenshots and screen sharing. To show it there, turn on *Show the pill in screenshots and recordings* in the tray menu; it is then solid instead of glass. The full window is always visible.
+- **Error log:** `%LOCALAPPDATA%\VaarthAI\errors.log` notes what kind of error happened and where in the code, never what you said.
 - **Reports:** you see the exact details before anything opens in your browser.
 
 **To remove everything:** quit VaarthAI, then delete its folder, `%APPDATA%\VaarthAI`, `%LOCALAPPDATA%\VaarthAI` and the speech model in `%USERPROFILE%\.cache\huggingface\hub\models--openai--whisper-large-v3`.
