@@ -170,6 +170,10 @@ def main() -> None:
 
     app.aboutToQuit.connect(ctl.save_settings_quietly)  # a last try, if a save failed earlier
     win.show()
+    if not cfg.welcomed:  # first start: show how it works, instead of only a small pill
+        cfg.welcomed = True
+        ctl.save_settings()
+        open_full()
     ctl.start_engine()
     sys.exit(app.exec())
 

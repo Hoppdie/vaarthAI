@@ -21,9 +21,11 @@ Options:  --check          only report what would happen, change nothing
 
 import argparse
 import ctypes
+import errno
 import hashlib
 import http.client
 import json
+import math
 import os
 import platform
 import re
@@ -128,8 +130,16 @@ def find_gpus() -> list[Gpu]:
         return []
     query = [exe, "--query-gpu=name,compute_cap,driver_version,memory.total", "--format=csv,noheader,nounits"]
     try:
-        out = subprocess.run(query, capture_output=True, text=True, timeout=30).stdout
+        answer = subprocess.run(query, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired):
+        return []
+    out = answer.stdout
+    if answer.returncode and "no devices" not in (out + answer.stderr).lower():
+        say("  NVIDIA software is installed, but it can't describe the graphics card. The driver is\n"
+            "  probably too old or damaged. Best: update it from https://www.nvidia.com/drivers and\n"
+            "  run Setup again.")
+        if not ask("Install for the processor only instead? That is too slow for daily use."):
+            raise SetupError("Stopped. Nothing was installed.")
         return []
     gpus = []
     for line in out.splitlines():
@@ -216,7 +226,7 @@ def check_space(needs: dict[Path, int]) -> None:
     for drive, size in per_drive.items():
         free = shutil.disk_usage(drive).free
         if free < size + GB:
-            raise SetupError(f"Drive {drive} needs about {(size + GB) / GB:.0f} GB free and has {free / GB:.0f} GB. "
+            raise SetupError(f"Drive {drive} needs about {math.ceil((size + GB) / GB)} GB free and has {free / GB:.1f} GB. "
                              "Free some space and run Setup again.")
 
 
@@ -237,7 +247,10 @@ def fetch_once(url: str, part: Path, size: int, label: str) -> None:
         headers["Range"] = f"bytes={have}-"
     with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as r:
         if have and r.status != 206:
-            have = 0  # server sent the whole file again
+            have = 0  # server sends the whole file again
+        if r.headers.get("Content-Length") != str(size - have):
+            # a proxy's or hotel's login page: must not replace what we have
+            raise OSError("something other than the file came back, perhaps a network login page")
         began, base, shown = time.monotonic(), have, 0.0
         with open(part, "ab" if have else "wb") as f:
             while chunk := r.read(1 << 20):
@@ -263,6 +276,8 @@ def download(url: str, dest: Path, size: int, sha256: str, label: str) -> None:
                 raise SetupError(f"\nThe server refused the download ({e.code}): {url}") from e
             problem = f"server error {e.code}"
         except (OSError, http.client.HTTPException) as e:  # URLError and timeouts are OSErrors
+            if getattr(e, "errno", None) == errno.ENOSPC:
+                raise SetupError("\nThe drive is full. Free some space and run Setup again; it continues from here.") from e
             problem = str(e)
         now = part.stat().st_size if part.exists() else 0
         if now >= size:
@@ -302,7 +317,8 @@ def venv_tag() -> str | None:
     if not VENV_PY.exists():
         return None
     try:
-        out = venv_python("-c", "import sys; print('cp%d%d' % sys.version_info[:2])")
+        # pip too: an environment that was interrupted half-way has Python but no pip
+        out = venv_python("-c", "import sys, pip; print('cp%d%d' % sys.version_info[:2])")
     except OSError:
         return None
     tag = out.stdout.strip()
@@ -313,7 +329,8 @@ PROBE = """
 import json, os, sys
 r = {}
 try:
-    import torch, transformers, sounddevice, PySide6.QtWidgets, vaarthai_app
+    import torch, sounddevice, PySide6.QtWidgets, vaarthai_app
+    from transformers import WhisperForConditionalGeneration, WhisperProcessor  # loads only when named
     r = {"torch": torch.__version__, "cuda": torch.cuda.is_available(),
          "app": os.path.dirname(os.path.dirname(os.path.abspath(vaarthai_app.__file__)))}
 except Exception as e:
@@ -336,10 +353,30 @@ def installed(result: dict, build: str) -> bool:
             and os.path.normcase(result.get("app", "")) == os.path.normcase(str(SIDECAR)))
 
 
-def install_packages(build: str) -> None:
-    tag = venv_tag()
+def torch_version() -> str:
+    if not VENV_PY.exists():
+        return ""
+    return venv_python("-c", "from importlib.metadata import version; print(version('torch'))").stdout.strip()
+
+
+def repair_packages(build: str) -> dict:
+    """Install what is missing. pip trusts its own list, so files that are damaged
+    stay damaged; if the test still fails, start the environment again."""
+    old = venv_tag() is not None
+    install_packages(build)
+    result = probe()
+    if old and "error" in result and not blocked(result):
+        say(f"  Still not working ({result['error'][:200]}).\n"
+            "  Rebuilding the environment from scratch. PyTorch is downloaded again.")
+        install_packages(build, fresh=True)
+        result = probe()
+    return result
+
+
+def install_packages(build: str, fresh: bool = False) -> None:
+    tag = None if fresh else venv_tag()
     if tag is None:
-        if VENV.exists():
+        if VENV.exists() and not fresh:
             say("  The existing environment is broken or uses another Python version; rebuilding it.")
         if subprocess.run([sys.executable, "-m", "venv", "--clear", str(VENV)]).returncode:
             raise SetupError(f"Could not create {VENV}.\nIs this folder writable? Program Files, for example, is not.")
@@ -347,8 +384,7 @@ def install_packages(build: str) -> None:
         if tag is None:
             raise SetupError("The new Python environment does not start.")
 
-    have = venv_python("-c", "from importlib.metadata import version; print(version('torch'))").stdout.strip()
-    if have != f"{TORCH}+{build}":
+    if torch_version() != f"{TORCH}+{build}":
         wheel = DOWNLOADS / f"torch-{TORCH}+{build}-{tag}-{tag}-win_amd64.whl"
         if not wheel.exists():
             url = f"https://download.pytorch.org/whl/{build}/" + wheel.name.replace("+", "%2B")
@@ -393,7 +429,7 @@ def download_model(m: Model) -> None:
         try:
             with urllib.request.urlopen(base + name, timeout=60) as r:
                 data = r.read()
-        except OSError as e:
+        except (OSError, http.client.HTTPException) as e:
             raise SetupError(f"Could not reach huggingface.co ({e}). Check the connection and run Setup again.") from e
         tmp = snap / (name + ".tmp")
         tmp.write_bytes(data)
@@ -460,9 +496,13 @@ def test_microphone() -> None:
         "  security, Microphone: 'Let desktop apps access your microphone' must be on.")
 
 
+def blocked(result: dict) -> bool:
+    return any(sign in result.get("error", "") for sign in ("4551", "Application Control"))
+
+
 def explain(result: dict, build: str) -> None:
     error = result.get("error", "")
-    if "4551" in error or "Application Control" in error:
+    if blocked(result):
         raise SetupError("Windows blocked part of the speech engine because it is not signed (Smart App Control\n"
                          "or a policy on this PC). VaarthAI cannot run here until we ship a signed version.\n"
                          "Please do not turn protection off for it.")
@@ -500,15 +540,21 @@ def main() -> None:
 
     result = probe() if venv_tag() else {}
     need_packages, need_model = not installed(result, plan.build), not model_ready(model)
-    wheel = 0 if plan.build == "cpu" else 2.9 * GB
+    have_torch = bool(result) and torch_version() == f"{TORCH}+{plan.build}"
+    wheel = 0 if plan.build == "cpu" or have_torch else 2.9 * GB
+    env = 1 * GB if have_torch else int((1.8 if plan.build == "cpu" else 6) * GB)
     total = (wheel + 0.4 * GB if need_packages else 0) + (model.size if need_model else 0)
     if args.check:
         say(f"\nWould download about {total / GB:.1f} GB. Nothing was changed.")
         return
     if total:
-        check_space({VENV: int((1.8 if plan.build == "cpu" else 6) * GB) if need_packages else 0,
-                     DOWNLOADS: int(wheel) if need_packages else 0,
-                     hub_cache(): model.size if need_model else 0})
+        # what an interrupted download already holds needs no more space
+        half = sum(f.stat().st_size for f in DOWNLOADS.glob("torch-*")) if DOWNLOADS.exists() else 0
+        weights = model_folder(model) / "snapshots" / model.revision / "model.safetensors.part"
+        half_model = weights.stat().st_size if weights.exists() else 0
+        check_space({VENV: env if need_packages else 0,
+                     DOWNLOADS: max(0, int(wheel) - half) if need_packages else 0,
+                     hub_cache(): model.size - half_model if need_model else 0})
         say(f"\nAbout {total / GB:.1f} GB to download, once. After that VaarthAI works on this PC alone.")
         if not ask("Continue?" if plan.live else "It will be slow on this PC. Continue anyway?"):
             say("Stopped. Nothing was installed.")
@@ -516,8 +562,7 @@ def main() -> None:
 
     step(3, "Installing packages")
     if need_packages:
-        install_packages(plan.build)
-        result = probe()
+        result = repair_packages(plan.build)
     else:
         say("  Already installed.")
     explain(result, plan.build)

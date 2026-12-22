@@ -19,6 +19,7 @@ DEFAULTS = {
     "pill_x": -1,
     "pill_y": -1,
     "microphone": "",        # input device name; "" = whatever Windows uses
+    "welcomed": False,       # the full window has opened by itself once
     "setup_done": False,     # the full window's Get started list was dismissed
     "show_in_recordings": False,  # pill visible in screenshots, without the frosted glass
     "window_place": "",      # full window's saveGeometry(), base64
@@ -26,7 +27,7 @@ DEFAULTS = {
 
 
 # numbers outside these would crash Qt (or make the shortcut unusable)
-RANGES = {"tap_threshold_ms": (50, 2000), "double_tap_ms": (100, 2000),
+RANGES = {"tap_threshold_ms": (0, 2000), "double_tap_ms": (0, 2000),
           "pill_x": (-100_000, 100_000), "pill_y": (-100_000, 100_000)}
 
 
@@ -74,6 +75,7 @@ class Settings:
     pill_x: int = DEFAULTS["pill_x"]
     pill_y: int = DEFAULTS["pill_y"]
     microphone: str = DEFAULTS["microphone"]
+    welcomed: bool = DEFAULTS["welcomed"]
     setup_done: bool = DEFAULTS["setup_done"]
     show_in_recordings: bool = DEFAULTS["show_in_recordings"]
     window_place: str = DEFAULTS["window_place"]

@@ -19,6 +19,7 @@ cd sidecar
 .venv\Scripts\python.exe tests\test_ui_units.py   :: shortcut capture, settings, pill, no GPU
 .venv\Scripts\python.exe tests\test_motion.py     :: animation, no GPU
 .venv\Scripts\python.exe tests\test_engine.py     :: loops, silence, offline start
+.venv\Scripts\python.exe tests\test_setup.py      :: downloads, repair, graphics cards
 .venv\Scripts\python.exe tests\test_window.py     :: full window, no GPU
 .venv\Scripts\python.exe tests\test_app_e2e.py    :: whole app; needs the model and an NVIDIA GPU
 ```

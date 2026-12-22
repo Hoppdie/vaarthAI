@@ -8,4 +8,5 @@ if not exist "%PYW%" (
     pause
     exit /b 1
 )
-start "" "%PYW%" -m vaarthai_app
+rem /D: Python then finds the app even after this folder was moved or renamed
+start "" /D "%~dp0sidecar" "%PYW%" -m vaarthai_app
