@@ -26,7 +26,8 @@ now = [100.0]
 motion.perf_counter = lambda: now[0]
 motion.animations_enabled = lambda: True     # whatever this machine is set to
 import vaarthai_app.controls as controls
-controls.animations_enabled = lambda: motion.animations_enabled()
+import vaarthai_app.indicators as indicators
+indicators.animations_enabled = lambda: motion.animations_enabled()
 
 
 def step(n=1, ms=16):
@@ -109,7 +110,7 @@ print("PASS hover route")
 # ---------- label: outgoing text fades, unseen text is never faded from ----------
 w.set_state("transcribing"); settle()
 w.label.setText("never seen"); w.show_result("a result", 0.9); w.set_state("done")
-assert [x.text for x in w.label._fade._layers] == ["Transcribing…", "a result"]
+assert [x.text for x in w.label._fade._layers] == ["Writing in English…", "a result"]
 settle(); w.set_state("idle"); settle()
 assert not clock.running, "idle must hold no timer"
 assert w.label.text() == "Hold Right Ctrl to talk" and not w.flag_btn.isVisible() and w.edit_btn.isVisible()

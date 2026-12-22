@@ -81,10 +81,12 @@ class Library:
             self.error.emit(f"couldn't read saved recordings: {e}")
             rows = []
         query, found, matches = query.casefold(), [], 0
-        for uid, when, raw, corrected, confidence in rows:
+        if not query:  # nothing to search: only what is shown needs the glossary
+            matches, rows_shown = len(rows), rows[:limit]
+        for uid, when, raw, corrected, confidence in rows if query else rows_shown:
             text = corrected or self.glossary.apply(raw)
             if query in text.casefold():
-                matches += 1
+                matches += bool(query)
                 if len(found) < limit:
                     found.append(Entry(uid, text, when, confidence, True, corrected is not None))
         return found, matches, len(rows)

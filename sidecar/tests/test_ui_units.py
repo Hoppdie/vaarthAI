@@ -99,9 +99,9 @@ print("PASS position restore")
 
 w.set_state("idle")
 w.set_hotkey_error("couldn't register for keyboard input")
-assert "Hotkey unavailable" in w.label.text()
+assert "Shortcut isn’t working" in w.label.text()
 w.set_state("done"); w.set_state("idle")
-assert "Hotkey unavailable" in w.label.text(), "hotkey error must survive state changes"
+assert "Shortcut isn’t working" in w.label.text(), "hotkey error must survive state changes"
 print("PASS hotkey error display")
 
 print("\nALL PASS")

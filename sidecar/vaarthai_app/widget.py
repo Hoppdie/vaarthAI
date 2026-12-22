@@ -9,25 +9,23 @@ rendering lives in glass.py, painted controls in controls.py, easing in motion.p
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
-from .controls import (REC, TEXT_HI, TEXT_MID, WARN, Badge, CapsuleButton, FadeLabel, IconButton,
-                       KeyChip, Switch, Waveform)
+from .controls import REC, TEXT_HI, TEXT_MID, WARN, FadeLabel, IconButton
 from .glass import (FONT_FAMILY, RADIUS_SURFACE, SHADOW_BLUR, SHADOW_OFFSET_Y, GlassFrame, GlassHost,
                     paint_glass, paint_shadow)
+from .indicators import Badge, Waveform
 from .motion import PANEL_CLOSE, PANEL_OPEN, Eased, lerp, ramp
+from .panel import SettingsPanel
 
-PILL_W, PILL_H = 300, 48
+PILL_W, PILL_H = 340, 48
 MARGIN = SHADOW_BLUR                       # room for the shadow around the surfaces
 MARGIN_BOTTOM = SHADOW_BLUR + SHADOW_OFFSET_Y
 GAP = 10                                   # pill <-> panel
 SCREEN_INSET = 18                          # pill distance from the work-area bottom
 LOW_CONFIDENCE = 0.6                       # below this, nudge the user to check the result
+BIND_TIMEOUT_MS = 10_000                   # give up waiting for a new shortcut
 _QWIDGETSIZE_MAX = (1 << 24) - 1
-
-# scoped to QLabel: a bare declaration also restyles the label's tooltip
-_LABEL_HI = "QLabel { color: rgba(255,255,255,0.95); background: transparent; }"
-_CAPTION = "QLabel { color: rgba(255,255,255,0.72); background: transparent; }"
 
 
 class _Stage(QWidget):
@@ -55,6 +53,8 @@ class GlassWindow(GlassHost):
     moved = Signal(int, int)  # pill's new top-left after the user drags it
     quit_requested = Signal()
     edit_requested = Signal()
+    copy_requested = Signal()       # the text that could not be typed
+    open_full_requested = Signal()
 
     def __init__(self):
         # WindowDoesNotAcceptFocus -> WS_EX_NOACTIVATE: clicking the widget must
@@ -82,6 +82,9 @@ class GlassWindow(GlassHost):
         # one timer for every passing message, so an old one can't cut a new one short
         self._linger = QTimer(self, singleShot=True, timeout=self._message_over)
         self.last_text = ""  # last typed result; the pen button teaches against it
+        self._bind_wait = QTimer(self, singleShot=True, interval=BIND_TIMEOUT_MS,
+                                 timeout=lambda: self.keychip.listening and self._disarm())
+        self._stop_tip = QTimer(self, singleShot=True, interval=2200, timeout=self._show_wave)
         self._build()
         self.setFixedSize(PILL_W + 2 * MARGIN, self._collapsed_h())
 
@@ -108,7 +111,7 @@ class GlassWindow(GlassHost):
         sl.setContentsMargins(0, 0, 0, 0)
         sl.setSpacing(10)
 
-        self.label = FadeLabel("Starting engine…")
+        self.label = FadeLabel("Loading speech model…")
         self.label.setFont(QFont(FONT_FAMILY, 10))
         self.pill.hovered.connect(self.label.lift)
         sl.addWidget(self.label, 1)
@@ -122,75 +125,47 @@ class GlassWindow(GlassHost):
 
         self.edit_btn = IconButton("pen")
         self.edit_btn.hide()
-        self.edit_btn.setToolTip("Teach: fix the last result (slang is learned)")
+        self.edit_btn.setToolTip("Correct a word in the last result")
         self.edit_btn.clicked.connect(self.edit_requested.emit)
         sl.addWidget(self.edit_btn)
 
+        self.copy_btn = IconButton("copy")
+        self.copy_btn.hide()
+        self.copy_btn.setToolTip("Copy text")
+        self.copy_btn.clicked.connect(self._on_copy)
+        sl.addWidget(self.copy_btn)
+
+        self.full_btn = IconButton("expand")
+        self.full_btn.setToolTip("Open the full window")
+        self.full_btn.clicked.connect(self.open_full_requested.emit)
+        pl.addWidget(self.full_btn)
+        pl.setSpacing(6)
+
         self.menu_btn = IconButton("dots")
+        self.menu_btn.setToolTip("Show settings")
         self.menu_btn.clicked.connect(self.toggle_settings)
         pl.addWidget(self.menu_btn)
+
+        for b, name in ((self.flag_btn, "Mark the last result as wrong"), (self.edit_btn, "Correct a word"),
+                        (self.copy_btn, "Copy text"), (self.full_btn, "Open the full window"),
+                        (self.menu_btn, "Show settings")):
+            b.setAccessibleName(name)
+        self.flag_btn.setToolTip("Mark the last result as wrong")
 
         # moves anywhere on the pill reach it, so the light can follow the pointer
         for w in self.pill.findChildren(QWidget):
             w.setMouseTracking(True)
 
         # settings panel: thick tier, concentric with the pill (same width)
-        self.panel = GlassFrame(RADIUS_SURFACE, "thick")
-        self.panel.setFixedWidth(PILL_W)
-        v = QVBoxLayout(self.panel)
-        v.setContentsMargins(16, 14, 16, 12)
-        v.setSpacing(2)
-
-        sec = QLabel("PUSH TO TALK")
-        f = QFont(FONT_FAMILY, 7)
-        f.setWeight(QFont.DemiBold)
-        f.setLetterSpacing(QFont.AbsoluteSpacing, 1.0)
-        sec.setFont(f)
-        sec.setStyleSheet(_CAPTION)
-        v.addWidget(sec)
-        v.addSpacing(6)
-
-        def row(label_text, widget):
-            r = QHBoxLayout()
-            lab = QLabel(label_text)
-            lab.setFont(QFont(FONT_FAMILY, 10))
-            lab.setStyleSheet(_LABEL_HI)
-            r.addWidget(lab)
-            r.addStretch(1)
-            r.addWidget(widget)
-            r.setContentsMargins(0, 6, 0, 6)
-            v.addLayout(r)
-
-        self.keychip = KeyChip(self._hotkey_label)
+        self.panel = SettingsPanel(PILL_W, self._hotkey_label)
+        self.keychip, self.pause_btn = self.panel.keychip, self.panel.pause_btn
+        self.autopause, self.logging = self.panel.autopause, self.panel.logging
+        self.quit_btn = self.panel.quit_btn
         self.keychip.clicked.connect(self._on_bind_clicked)
-        row("Keybind", self.keychip)
-
-        self.autopause = Switch(True)
         self.autopause.toggled.connect(self.autopause_toggled.emit)
-        row("Pause in fullscreen apps", self.autopause)
-
-        self.logging = Switch(False)
-        self.logging.setToolTip("Keeps audio + text in the local data/ folder for fine-tuning. Never uploaded.")
         self.logging.toggled.connect(self.logging_toggled.emit)
-        row("Save recordings for training", self.logging)
-
-        self.pause_btn = CapsuleButton("Pause")
         self.pause_btn.clicked.connect(self.pause_toggled.emit)
-        row("Dictation", self.pause_btn)
-
-        self.quit_btn = CapsuleButton("Quit VaarthAI", danger=True)
         self.quit_btn.clicked.connect(self.quit_requested.emit)
-        row("Close the app", self.quit_btn)
-
-        v.addSpacing(6)
-        self.hint = QLabel("Hold to talk · double-tap for hands-free")
-        self.hint.setFont(QFont(FONT_FAMILY, 8))
-        self.hint.setAlignment(Qt.AlignCenter)
-        self.hint.setWordWrap(True)  # never clip: the panel sizes to its content
-        self.hint.setStyleSheet(
-            _CAPTION + "QLabel { border-top: 1px solid rgba(255,255,255,0.10); padding-top: 8px; }"
-        )
-        v.addWidget(self.hint)
 
         self.panel.setParent(self)       # joins the layout only while it is open
         self.panel.hide()
@@ -376,6 +351,8 @@ class GlassWindow(GlassHost):
 
     def set_hotkey_label(self, label: str):
         self._hotkey_label = label
+        self.panel.set_hotkey(label)
+        self._bind_wait.stop()
         self.keychip.setText(label)
         self.keychip.set_listening(False)
         if self.state == "idle":
@@ -383,9 +360,9 @@ class GlassWindow(GlassHost):
 
     def _idle_text(self):
         if self._hotkey_error:
-            text = "Hotkey unavailable — restart VaarthAI"
+            text = "Shortcut isn’t working. Restart VaarthAI"
         elif self.paused:
-            text = "Paused"
+            text = "Dictation paused"
         else:
             text = f"Hold {self._hotkey_label} to talk"
         self.label.setText(text)
@@ -405,6 +382,9 @@ class GlassWindow(GlassHost):
         # pen stays available after a result (teaching takes longer than the
         # result's linger) until the next recording replaces it
         self.edit_btn.reveal(bool(self.last_text) and not recording)
+        if state != "error":
+            self.copy_btn.reveal(False)
+        self._stop_tip.stop()
         if recording:
             self._set_nudge(False)  # a new utterance supersedes the doubtful one
             self.wave.start()
@@ -418,20 +398,21 @@ class GlassWindow(GlassHost):
             self.flag_btn.reveal(False)
             self.flag_btn.active = False
         elif state == "loading":
-            self.label.setText("Starting engine…")
+            self.label.setText("Loading speech model…")
         elif state == "transcribing":
-            self.label.setText("Transcribing…")
+            self.label.setText("Writing in English…")
             self.label.set_color(TEXT_MID)
         self.pill.glow = QColor(REC.red(), REC.green(), REC.blue(), 140 if recording else 0)
 
     def show_result(self, text: str, confidence: float):
-        self.label.setText(text if text else "…")
+        self.label.setText(text if text else "No speech heard")
         self.label.set_color(TEXT_HI)
         doubtful = 0 <= confidence < LOW_CONFIDENCE
         if text:
             self.last_text = text
             self.edit_btn.reveal(True)
-            self.flag_btn.reveal(True)
+            # marking is only kept with a saved recording
+            self.flag_btn.reveal(self.logging.is_checked())
             # low confidence: light the pen amber so the fix is one obvious click
             self._set_nudge(doubtful)
         self._linger.start(4000 if doubtful else 1600)
@@ -440,8 +421,8 @@ class GlassWindow(GlassHost):
         self.edit_btn.active = on
         self.edit_btn.accent = WARN
         self.edit_btn.setToolTip(
-            "Not sure about this one — click to fix it" if on
-            else "Teach: fix the last result (slang is learned)"
+            "Check this result and correct any wrong word" if on
+            else "Correct a word in the last result"
         )
 
     def show_note(self, message: str):
@@ -453,9 +434,24 @@ class GlassWindow(GlassHost):
         self.label.set_color(TEXT_HI)
         self._linger.start(2600)
 
-    def show_error(self, message: str):
+    def show_error(self, message: str, advice: str = ""):
         self.label.setText(message)
-        self._linger.start(2800)
+        self.label.setToolTip(advice or message)
+        self.label.set_color(TEXT_HI)
+        self._linger.start(5000)
+
+    def show_undelivered(self, text: str, message: str, advice: str):
+        """The words exist but were not typed: say why, and offer them."""
+        self.last_text = text
+        self.show_error(message, advice)
+        self.copy_btn.reveal(True)
+        self._linger.start(20_000)
+
+    def _on_copy(self):
+        self.copy_requested.emit()
+        self.copy_btn.reveal(False)
+        self.label.setText("Copied")
+        self._linger.start(1600)
 
     def _message_over(self):
         # a fatal engine error stays visible
@@ -464,6 +460,17 @@ class GlassWindow(GlassHost):
 
     def set_latched(self, v: bool):
         self.badge.latched = v
+        if v and self.state == "recording":  # hands-free: say how to stop, then show the voice
+            self.wave.stop()
+            self.label.conceal(False)
+            self.label.setText(f"Press {self._hotkey_label} to stop")
+            self.label.set_color(TEXT_HI)
+            self._stop_tip.start()
+
+    def _show_wave(self):
+        if self.state == "recording":
+            self.label.conceal(True)
+            self.wave.start()
 
     def set_paused(self, v: bool):
         self.paused = v
@@ -478,7 +485,8 @@ class GlassWindow(GlassHost):
 
     def set_ready_hint(self, model: str, device: str):
         self._engine_ok = True
-        self.hint.setText(f"{model} · {device.upper()}  ·  double-tap for hands-free")
+        slow = "" if device == "cuda" else " No NVIDIA card found, so this will be slow."
+        self.menu_btn.setToolTip(f"Show settings ({model}, {device.upper()}).{slow}")
 
     def _on_flag(self):
         self.flag_btn.active = True
@@ -487,12 +495,14 @@ class GlassWindow(GlassHost):
     def _disarm(self):
         self.keychip.setText(self._hotkey_label)     # text first: the new colour is for the new text
         self.keychip.set_listening(False)
+        self._bind_wait.stop()
         self.bind_cancelled.emit()
 
     def _on_bind_clicked(self):
         if self.keychip.listening:
             self._disarm()
         else:
-            self.keychip.setText("press any key…")
+            self.keychip.setText("Press a key…")
+            self._bind_wait.start()
             self.keychip.set_listening(True)
             self.bind_requested.emit()

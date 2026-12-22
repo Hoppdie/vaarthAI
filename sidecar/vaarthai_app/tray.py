@@ -27,10 +27,12 @@ def _make_icon(active: bool = True) -> QIcon:
 
 
 class Tray(QSystemTrayIcon):
-    def __init__(self, on_pause, on_settings, on_quit, parent=None):
+    def __init__(self, on_open, on_pause, on_settings, on_quit, parent=None):
         super().__init__(_make_icon(), parent)
         self.setToolTip("VaarthAI — local dictation")
         menu = QMenu()
+        menu.addAction("Open VaarthAI").triggered.connect(on_open)
+        self.activated.connect(lambda why: why == QSystemTrayIcon.DoubleClick and on_open())
         self.pause_action = menu.addAction("Pause dictation")
         self.pause_action.triggered.connect(on_pause)
         menu.addAction("Settings").triggered.connect(on_settings)

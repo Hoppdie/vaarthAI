@@ -2,16 +2,29 @@
 
 import sys
 
-from PySide6.QtCore import QRect
+from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QApplication
 
 from .controller import Controller
-from .correction import CorrectionDialog
 from .hotkey_hook import KeyboardHook
-from .inject import NotTyped
 from .settings import Settings
-from .tray import Tray
+from .tray import Tray, _make_icon
 from .widget import GlassWindow
+from .window import FullWindow
+from .window.bridge import connect
+from .window.dialogs import FixDialog
+from .window.problems import explain, not_typed_short
+
+
+class Relay(QObject):
+    """Errors come from worker threads; only a QObject's method is moved to the UI thread."""
+
+    def __init__(self, win):
+        super().__init__(win)
+        self._win = win
+
+    def on_error(self, raw: str) -> None:
+        self._win.show_error(*explain(raw))
 
 
 def prettify(code: str) -> str:
@@ -35,6 +48,8 @@ def main() -> None:
         print("VaarthAI is already running (check the tray).")
         sys.exit(0)
 
+    # own taskbar button and icon instead of Python's
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("VaarthAI.VaarthAI")
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     app.setApplicationName("VaarthAI")
@@ -47,10 +62,9 @@ def main() -> None:
     ctl.state_changed.connect(win.set_state)
     ctl.level.connect(win.wave.set_level)
     ctl.result.connect(win.show_result)
-    ctl.error.connect(win.show_error)
-    ctl.undelivered.connect(
-        lambda _entry, why: win.show_error(f"Not typed: {NotTyped.MESSAGES[why]}")
-    )
+    ctl.undelivered.connect(lambda entry, why: win.show_undelivered(entry.text, *not_typed_short(why)))
+    relay = Relay(win)
+    ctl.error.connect(relay.on_error)
     ctl.ready.connect(win.set_ready_hint)
     ctl.latched_changed.connect(win.set_latched)
     ctl.paused_changed.connect(win.set_paused)
@@ -87,19 +101,19 @@ def main() -> None:
     win.moved.connect(save_position)
     win.restore_position(cfg.pill_x, cfg.pill_y)
 
-    # ---- teach: fix the last result -> glossary + training data ----
-    teach = CorrectionDialog()
-    teaching = {"id": None}
-
-    def open_teach() -> None:
+    # ---- correct a word: the same dialog as in the full window ----
+    def open_fix() -> None:
         entry = ctl.last_entry
         if entry is None:
             return
-        teaching["id"] = entry.id  # dictating while the dialog is open must not move the fix
-        teach.open_for(entry.text, QRect(win.mapToGlobal(win.pill.pos()), win.pill.size()))
+        dialog = FixDialog(None, entry.id, entry.text, entry.saved)
+        dialog.submitted.connect(lambda uid, typed, fixed, learn: ctl.teach(typed, fixed, uid, learn))
+        dialog.open()
 
-    win.edit_requested.connect(open_teach)
-    teach.saved.connect(lambda heard, fixed: ctl.teach(heard, fixed, teaching["id"]))
+    win.edit_requested.connect(open_fix)
+    win.copy_requested.connect(
+        lambda: ctl.last_entry and app.clipboard().setText(ctl.last_entry.text)
+    )
     ctl.taught.connect(win.show_note)
 
     win.bind_requested.connect(hook.capture_next)
@@ -109,8 +123,20 @@ def main() -> None:
     win.autopause.set_checked(cfg.auto_pause_fullscreen)
     win.logging.set_checked(cfg.logging_enabled)
 
+    # ---- full window ----
+    full = FullWindow()
+    full.setWindowIcon(_make_icon())
+    connect(full, win, ctl, cfg, hook, prettify)
+    full.quit_requested.connect(app.quit)
+
+    def open_full() -> None:
+        full.open(near=win.frameGeometry())
+
+    win.open_full_requested.connect(open_full)
+
     # ---- tray ----
     tray = Tray(
+        on_open=open_full,
         on_pause=ctl.toggle_pause,
         on_settings=lambda: (win.show(), win.toggle_settings() if not win.settings_open else None),
         on_quit=app.quit,
