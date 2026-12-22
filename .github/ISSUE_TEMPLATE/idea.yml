@@ -1,0 +1,18 @@
+name: Idea
+description: Something VaarthAI should do, or do better. / உங்கள் யோசனை
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The situation, not the solution. / நீங்கள் என்ன செய்ய முயல்கிறீர்கள்?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: VaarthAI stays free and local, so ideas that send audio to a server won't fit.
+    validations:
+      required: false

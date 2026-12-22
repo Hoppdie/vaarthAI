@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cpu-tests:
+    # The tests that need no GPU, microphone or model. They import only
+    # PySide6 and numpy, so PyTorch (3 GB) is deliberately not installed.
+    # test_app_e2e.py needs the model and a GPU: run it by hand before a release.
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.14"]
+    steps:
+      # Actions are pinned to commits; the comment names the release.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install --constraint sidecar/constraints.txt PySide6-Essentials numpy sounddevice
+      - run: python -m compileall -q sidecar scripts
+      - run: python sidecar/tests/test_engine.py
+      - run: python sidecar/tests/test_setup.py
+      - run: python sidecar/tests/test_slang.py
+      - run: python sidecar/tests/test_ui_units.py
+      - run: python sidecar/tests/test_dictation.py
+      - run: python sidecar/tests/test_motion.py
+      - run: python sidecar/tests/test_window.py

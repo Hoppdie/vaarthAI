@@ -1,4 +1,4 @@
-"""Detect true fullscreen apps (games/video) for auto-pause.
+"""Detect true fullscreen apps (games/video) for auto-pause, and a locked PC.
 
 Uses SHQueryUserNotificationState — the canonical Windows API for this.
 A merely maximized window returns ACCEPTS_NOTIFICATIONS; only real fullscreen
@@ -10,15 +10,24 @@ import ctypes
 
 shell32 = ctypes.windll.shell32
 
-# QUERY_USER_NOTIFICATION_STATE values that mean "a fullscreen app is up"
+# QUERY_USER_NOTIFICATION_STATE values
+QUNS_NOT_PRESENT = 1                # locked, screen saver, or another user switched in
 QUNS_BUSY = 2                       # fullscreen window (F11 browser, borderless game)
 QUNS_RUNNING_D3D_FULL_SCREEN = 3    # exclusive-mode Direct3D game
 QUNS_PRESENTATION_MODE = 4          # projector/presentation mode
 _FULLSCREEN_STATES = {QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE}
 
 
-def foreground_is_fullscreen() -> bool:
+def _state() -> int:
     state = ctypes.c_int(0)
     if shell32.SHQueryUserNotificationState(ctypes.byref(state)) != 0:  # S_OK == 0
-        return False
-    return state.value in _FULLSCREEN_STATES
+        return 0
+    return state.value
+
+
+def foreground_is_fullscreen() -> bool:
+    return _state() in _FULLSCREEN_STATES
+
+
+def user_is_away() -> bool:
+    return _state() == QUNS_NOT_PRESENT

@@ -1,20 +1,11 @@
-# Collected utterance data (personal, never commit)
+# Your recordings, transcripts and database (personal; never commit)
 data/*
 !data/.gitkeep
 
-# Downloaded model weights
+# Downloaded / fine-tuned model weights
 models/
 *.bin
 *.safetensors
-
-# Rust / Tauri
-target/
-src-tauri/target/
-
-# Node / UI
-node_modules/
-dist/
-.vite/
 
 # Python
 __pycache__/
@@ -22,6 +13,8 @@ __pycache__/
 .venv/
 venv/
 *.egg-info/
+build/
+dist/
 
 # OS / editor
 .DS_Store
@@ -30,6 +23,5 @@ Thumbs.db
 .vscode/
 *.log
 
-# Tauri
-src-tauri/target/
-src-tauri/gen/
+# Local tool settings
+.claude/

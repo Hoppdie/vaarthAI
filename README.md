@@ -1,36 +1,96 @@
 # VaarthAI
 
-> வார்த்தை · *vaarthai* — "word"
+> வார்த்தை · *vaarthai*: "word"
 
-A **free, local, open-source** alternative to Wispr Flow — system-wide voice dictation for Windows.
+**Free, private voice dictation for Windows, made for people who think in Tamil and type in English.**
 
-Press a hotkey anywhere, speak in **English**, **Tamil**, or **Tanglish** (code-switched Tamil-English), and clean **English text** is typed straight into whatever app you're focused on. No subscription, no cloud, no audio leaving your machine.
+Hold a key, speak **Tamil**, **English** or **Tanglish**, and let go. English text appears in the app you're using. Your speech is turned into text on your own PC, by [Whisper](https://github.com/openai/whisper). There is no account, no subscription and no cloud.
 
-## Why
+> **For PCs with an NVIDIA graphics card.** VaarthAI runs without one, but far too slowly for daily use. AMD and Intel support is the next big goal.
 
-Wispr Flow is excellent but paid (~$15/mo) and cloud-based. Whisper — the model underneath most good dictation — is free and MIT-licensed. VaarthAI wraps Whisper into the same effortless dictation UX, runs it entirely on your own GPU, and adds first-class support for Tamil and Tanglish speech.
+## What it does
 
-## Highlights
+- **Speak naturally.** Switch between Tamil and English mid-sentence. The text is always English.
+- **Works in the app you're in.** Browser, chat, email, editor.
+- **Hold or hands-free.** Hold the key to talk, or double-tap to talk without holding.
+- **Knows some slang, learns yours.** *Semma*, *mokka* and *gethu* are built in. Correct a slang word once and VaarthAI uses it from then on.
+- **Stays out of the way.** A small glass pill that never takes the focus from your app, and a full window for history, dictionary and settings when you want them.
+- **Careful with your words.** If you switch windows before the text is ready, or the cursor is in a password box it can recognise, nothing is typed and you can copy the text instead.
 
-- **100% local & offline** — runs `faster-whisper large-v3` on your GPU (CUDA). No audio ever leaves your PC.
-- **Tanglish-native** — always outputs English text, whether you speak English, Tamil, or mix them.
-- **System-wide** — dictate into any app via a global hotkey; text is injected as keystrokes.
-- **Two trigger modes** — push-to-talk (hold) and toggle (tap).
-- **Glassmorphism widget** — a floating, Apple-style translucent status pill.
-- **Self-improving** — logs your utterances so you can later LoRA fine-tune the model to *your* voice and Tanglish style.
+## Install
 
-## Status
+You need Windows 10 (version 2004) or 11 on a 64-bit Intel or AMD processor, about 13 GB of free space while installing, and ideally an NVIDIA card.
 
-🚧 Early scaffold. See [docs/ROADMAP.md](docs/ROADMAP.md) for the phased build plan.
+1. Download the code: **Code, Download ZIP** on this page. Extract it to a folder with a short path that isn't in OneDrive.
+2. Double-click **`Setup.cmd`**.
 
-## Quick start
+Setup finds Python (or offers to install it), picks the right version for your graphics card, downloads about 6 GB once, tests the microphone and starts VaarthAI. If the download is interrupted, run it again and it continues. Nothing needs administrator rights, and you can [read what it does](scripts/setup.py). After that, start VaarthAI with **`VaarthAI.cmd`**.
 
-_Coming in Phase 1 — see the roadmap._
+| Graphics card | What you get |
+|---|---|
+| NVIDIA, 6 GB or more | Whisper large-v3, the best quality. Tight at 6 GB |
+| NVIDIA, 4 GB | Whisper medium. Good English, clearly weaker Tamil |
+| None, AMD, Intel, or under 4 GB | Runs on the processor. Fine for a try, too slow for daily use |
 
-## Stack
+Developed on an RTX 5070 laptop with 8 GB; other cards are untested. Reports from other PCs are very welcome.
 
-Tauri (Rust shell) + Python sidecar (faster-whisper / CUDA). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+## Use it
 
-## License
+| To | Do this |
+|---|---|
+| Dictate | Hold **Right Ctrl**, talk, let go |
+| Talk hands-free | Double-tap **Right Ctrl**. Press it once to stop |
+| Correct a word | Click the pencil on the pill |
+| See everything | Click the arrows on the pill, or double-click the tray icon |
+| Change the shortcut, pause or quit | Click **⋯** on the pill |
 
-[MIT](LICENSE)
+No Right Ctrl on your keyboard? Pick another key under **⋯, Shortcut**. Shortcuts such as Ctrl+C still work normally: when VaarthAI notices the second key, it stops listening and throws that sound away.
+
+**Read before you send.** Speech recognition makes mistakes, and Tamil to English is hard for today's models. An amber pencil means VaarthAI got stuck on that recording, so check it closely. No amber doesn't mean the text is right.
+
+## Privacy
+
+This app listens to a key, uses the microphone, reads the screen behind its pill and types into other programs. You should know exactly what each of those means.
+
+- **Your voice and text are never uploaded.** They are processed on your PC.
+- **Internet:** Setup downloads the software and the speech model. After that VaarthAI works offline and doesn't contact anyone.
+- **Recordings are off** until you turn on *Save recordings on this PC*. Then the audio, its text, the time, the detected language, a few technical scores and your corrections are kept in `%LOCALAPPDATA%\VaarthAI\data`, and you can delete them in **History**. Until then, history is kept in memory and gone when you quit. Words you teach it stay in your dictionary either way.
+- **Microphone:** open only while you hold the key or talk hands-free. It closes when you lock the PC, and after 10 minutes.
+- **Keyboard:** Windows tells VaarthAI about every key press, in every app (this is called Raw Input). It uses them only to spot its shortcut. None are stored or sent, and it can't block or change your typing.
+- **Screen:** to look like frosted glass, the pill copies the small area behind itself several times a second, blurs it and paints it. The copy stays in memory and is never saved. While the glass effect is on, the pill hides itself from screenshots and screen sharing. To show it there, turn on *Show the pill in screenshots and recordings* in the tray menu; it is then solid instead of glass. The full window is always visible.
+- **Error log:** `%LOCALAPPDATA%\VaarthAI\errors.log` notes what kind of error happened and where in the code, never what you said.
+- **Reports:** you see the details before anything opens in your browser. The link also pre-selects the kind of problem.
+
+**To remove everything:** quit VaarthAI, then delete its folder, `%APPDATA%\VaarthAI`, `%LOCALAPPDATA%\VaarthAI` and the folders starting with `models--openai--whisper` in `%USERPROFILE%\.cache\huggingface\hub`. If Setup installed Python for you, remove it in Windows Settings, Apps.
+
+## Known limits
+
+- **Smart App Control** on some Windows 11 PCs blocks PyTorch, the library that runs the speech model, because its files aren't signed. VaarthAI can't run there yet. Please don't turn protection off for it.
+- **Apps running as administrator** don't accept text from VaarthAI. Copy it from the pill instead.
+- **Some games** ignore dictated text.
+- **Changing tabs or text boxes inside a browser** while text is on its way isn't noticed, because Windows sees one window. Password boxes are still checked.
+- **Always English.** VaarthAI doesn't write Tamil script.
+
+## Your own words
+
+Add them in **Dictionary**, or edit `%APPDATA%\VaarthAI\glossary.json`:
+
+```json
+{
+  "gaana": "folk song",
+  "gethu": "stylish",
+  "aama": ""
+}
+```
+
+Your words win over the built-in ones, and `""` switches a built-in off.
+
+## Help make it better
+
+The most useful thing you can send is **a sentence it got wrong**: what you said, what it typed, and what it should have been. Use **Help, Report a problem** in the app, the [short form](https://docs.google.com/forms/d/e/1FAIpQLSfTUHrvn5YmWldh0CSXsHkBukn7rC5_SRIr0cZhy6AWbKqTPg/viewform) (no account needed), or a GitHub issue. See [CONTRIBUTING](CONTRIBUTING.md).
+
+For developers: [Architecture](docs/ARCHITECTURE.md) · [Design](docs/UI-DESIGN.md) · [Fine-tuning](docs/FINETUNING.md) · [Roadmap](docs/ROADMAP.md)
+
+## Licence
+
+[MIT](LICENSE). Uses OpenAI's Whisper and Qt; see [third-party notices](THIRD_PARTY_NOTICES.md). VaarthAI is an independent project, not affiliated with OpenAI, Microsoft, NVIDIA or any other dictation product.

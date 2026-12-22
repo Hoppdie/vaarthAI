@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VaarthAI: speak Tamil, type English</title>
+<meta name="description" content="Free, private voice dictation for Windows. Hold a key, speak Tamil, English or Tanglish, and English text appears in the app you're using. Runs on your own PC.">
+<meta name="theme-color" content="#0e0e12">
+<meta name="color-scheme" content="dark">
+<link rel="canonical" href="https://hoppdie.github.io/vaarthAI/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="VaarthAI">
+<meta property="og:title" content="Speak Tamil. Type English.">
+<meta property="og:description" content="Free, private voice dictation for Windows, made for people who think in Tamil and type in English.">
+<meta property="og:url" content="https://hoppdie.github.io/vaarthAI/">
+<meta property="og:image" content="https://hoppdie.github.io/vaarthAI/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="VaarthAI: Speak Tamil. Type English. A small dark pill with a microphone and a live waveform.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+/* One hue for every shade (285, the app's ink). Red belongs to recording alone. */
+:root {
+  --h: 285;
+  --ink: oklch(16% .009 var(--h));
+  --raised: oklch(22% .012 var(--h));
+  --lifted: oklch(30% .014 var(--h));
+  --quiet: oklch(74% .014 var(--h));
+  --text: oklch(95% .006 var(--h));
+  --mark: oklch(38% .03 var(--h));
+  --rec: #ff453a;
+  --pad: clamp(1.25rem, 5vw, 5rem);
+  --ease: cubic-bezier(.2, .7, .2, 1);
+}
+* { box-sizing: border-box; }
+html { background: var(--ink); scroll-behavior: smooth; text-size-adjust: 100%; }
+body {
+  margin: 0; color: var(--text); overflow-x: clip;
+  font: 450 clamp(1.0625rem, .98rem + .3vw, 1.2rem)/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, "Nirmala UI", "Noto Sans Tamil", sans-serif;
+}
+h1, h2, p, ol, dl, dd, blockquote { margin: 0; padding: 0; }
+h1, h2 { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; font-weight: 650; text-wrap: balance; }
+h2 { font-size: clamp(1.9rem, 1.3rem + 2.4vw, 3.1rem); line-height: 1.12; letter-spacing: -.022em; }
+a { color: inherit; text-underline-offset: .2em; text-decoration-thickness: .08em; }
+:focus-visible { outline: 3px solid var(--text); outline-offset: 4px; border-radius: 6px; }
+main, header, footer { padding-inline: var(--pad); }
+section { max-width: 74rem; margin-inline: auto; padding-block: clamp(4rem, 10vw, 8.5rem); }
+p { max-width: 38rem; text-wrap: pretty; }
+.quiet { color: var(--quiet); }
+.skip { position: absolute; left: var(--pad); top: -5rem; background: var(--text); color: var(--ink); padding: .5rem 1rem; border-radius: 8px; z-index: 2; }
+.skip:focus { top: 1rem; }
+
+/* ---- first screen ---- */
+.first { min-height: 100svh; display: grid; grid-template-rows: auto 1fr auto; position: relative; isolation: isolate; }
+.first::before { /* an eased glow: many small steps, so no hard band where it starts or ends */
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: radial-gradient(75% 60% at 72% 74% in oklab,
+    oklch(36% .028 var(--h)) 0%, oklch(34.4% .026 var(--h)) 12%, oklch(30.6% .022 var(--h)) 27%,
+    oklch(26% .017 var(--h)) 43%, oklch(21.6% .013 var(--h)) 60%, oklch(18.2% .01 var(--h)) 78%, var(--ink) 100%);
+}
+nav { display: flex; flex-wrap: wrap; gap: .5rem 1.75rem; align-items: baseline; padding-block: 1.5rem; max-width: 74rem; margin-inline: auto; width: 100%; font-weight: 550; }
+nav b { font-weight: 650; margin-right: auto; }
+nav a { text-decoration: none; padding-block: .4rem; }
+nav a:hover { text-decoration: underline; }
+.lead { align-self: center; max-width: 74rem; margin-inline: auto; width: 100%; padding-block: 2rem; }
+h1 { font-size: clamp(2.9rem, 1rem + 8.6vw, 7.6rem); line-height: .98; letter-spacing: -.035em; }
+.lead p { margin-top: clamp(1.25rem, 3vw, 2rem); font-size: 1.12em; }
+.act { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: center; margin-top: 2rem; }
+.button {
+  display: inline-block; white-space: nowrap; text-decoration: none; font-weight: 600;
+  background: var(--text); color: var(--ink); padding: .8rem 1.5rem; border-radius: 999px;
+  box-shadow: 0 1.2rem 2.4rem -1rem oklch(8% .03 var(--h) / .9); /* tinted, not black */
+  transition: transform .18s var(--ease);
+}
+.button:hover { transform: translateY(-2px); }
+.button:active { transform: translateY(1px); transition-duration: .08s; }
+.plain { white-space: nowrap; font-weight: 550; }
+
+/* ---- the pill, as in the app ---- */
+.stage { max-width: 74rem; margin-inline: auto; width: 100%; padding-bottom: clamp(2rem, 6svh, 4.5rem); }
+.pill { /* fades in as one group, so its layers never show through each other */
+  display: inline-flex; align-items: center; gap: .85rem; max-width: 100%;
+  padding: .55rem 1.4rem .55rem .6rem; border-radius: 999px; isolation: isolate;
+  background: linear-gradient(in oklab, oklch(33% .015 var(--h)) 0%, oklch(31% .0148 var(--h)) 14%, oklch(27.5% .014 var(--h)) 34%, oklch(24% .0125 var(--h)) 58%, oklch(22.4% .012 var(--h)) 80%, var(--raised) 100%);
+  box-shadow: 0 1.4rem 3rem -1rem oklch(8% .035 var(--h) / .95), 0 .15rem .5rem oklch(8% .035 var(--h) / .5);
+  animation: arrive .7s var(--ease) both;
+}
+@keyframes arrive { from { opacity: 0; transform: translateY(1rem); } }
+.mic { flex: none; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--rec); display: grid; place-items: center; }
+.mic svg { width: 1.3rem; height: 1.3rem; }
+.wave { flex: none; display: flex; align-items: center; gap: 4px; height: 1.7rem; }
+/* stops by itself within five seconds: endless motion beside text is hard to read past */
+.wave i { width: 4px; height: 100%; border-radius: 2px; background: var(--text); transform: scaleY(.35); animation: voice 1.15s ease-in-out 4 alternate; }
+.wave i:nth-child(3n + 2) { transform: scaleY(.6); } .wave i:nth-child(4) { transform: scaleY(.85); }
+.wave i:nth-child(2) { animation-duration: .9s; } .wave i:nth-child(3) { animation-duration: 1.3s; animation-delay: -.4s; }
+.wave i:nth-child(4) { animation-duration: .8s; animation-delay: -.2s; } .wave i:nth-child(5) { animation-duration: 1.05s; animation-delay: -.7s; }
+.wave i:nth-child(6) { animation-duration: 1.25s; animation-delay: -.1s; } .wave i:nth-child(7) { animation-duration: .95s; animation-delay: -.5s; }
+@keyframes voice { to { transform: scaleY(.95); } }
+.pill span { font-weight: 550; }
+
+/* ---- you say, it types ---- */
+.said { display: grid; gap: clamp(2.5rem, 6vw, 4.5rem); margin-top: clamp(2.5rem, 6vw, 4.5rem); }
+blockquote { font-size: clamp(1.45rem, 1rem + 2.3vw, 2.7rem); line-height: 1.42; font-weight: 600; letter-spacing: -.012em; max-width: 24em; padding-left: .5em; }
+blockquote p { max-width: none; }
+blockquote p:first-child { text-indent: -.48em; } /* the quote mark hangs outside the text */
+blockquote p + p { color: var(--quiet); margin-top: .3em; font-size: .72em; font-weight: 550; letter-spacing: 0; }
+mark { /* reaches past the words on both sides, on every line */
+  color: inherit; background: var(--mark); padding: .02em .14em .06em; margin-inline: -.14em; border-radius: .2em;
+  box-decoration-break: clone; -webkit-box-decoration-break: clone;
+}
+
+/* ---- two columns of prose ---- */
+.split { display: grid; gap: 2rem clamp(2rem, 7vw, 7rem); }
+@media (min-width: 58rem) { .split { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); } }
+.split > * { min-width: 0; }
+dl { display: grid; gap: 1.6rem; }
+dt { font-weight: 650; }
+dd { color: var(--quiet); max-width: 36rem; }
+ol { list-style: none; counter-reset: n; display: grid; gap: 1.4rem; }
+ol li { counter-increment: n; padding-left: 2.4rem; position: relative; max-width: 36rem; }
+ol li::before { content: counter(n); position: absolute; left: 0; font-weight: 650; color: var(--quiet); font-variant-numeric: lining-nums; }
+.band { background: var(--raised); margin-inline: calc(-1 * var(--pad)); padding-inline: var(--pad); }
+code, kbd { font-family: "Cascadia Code", Consolas, ui-monospace, monospace; font-variant-numeric: slashed-zero; font-feature-settings: "zero" 1; font-weight: 500; overflow-wrap: anywhere; }
+code { font-size: .92em; }
+kbd { background: var(--lifted); padding: .12em .5em .18em; border-radius: .35em; font-size: .88em; white-space: nowrap; box-shadow: 0 .14em 0 oklch(12% .02 var(--h)); }
+.notice { font-weight: 550; }
+footer { padding-block: 3rem 4rem; }
+footer > div { max-width: 74rem; margin-inline: auto; display: flex; flex-wrap: wrap; gap: .75rem 2rem; font-weight: 500; }
+footer p { flex-basis: 100%; font-weight: 500; }
+
+@media (max-width: 30rem) { nav { gap: .5rem 1.1rem; font-size: 1rem; } }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before { animation: none !important; transition: none !important; }
+  .wave i { transform: scaleY(.55); } .wave i:nth-child(odd) { transform: scaleY(.85); }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="first">
+  <nav aria-label="Main">
+    <b>VaarthAI</b>
+    <a href="#privacy">Privacy</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/Hoppdie/vaarthAI">Source</a>
+  </nav>
+  <div class="lead">
+    <h1>Speak Tamil.<br>Type English.</h1>
+    <p>Hold a key, talk the way you talk, and let go. English text appears in the app you’re in. Free, for Windows, and your voice never leaves your PC.</p>
+    <div class="act">
+      <a class="button" href="#install">Get VaarthAI</a>
+      <span class="notice quiet">Needs an NVIDIA graphics card for daily use</span>
+    </div>
+  </div>
+  <div class="stage">
+    <div class="pill" role="img" aria-label="The VaarthAI pill while it is recording">
+      <div class="mic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></div>
+      <div class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <span>Recording</span>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <section aria-labelledby="mix">
+    <h2 id="mix">Nobody speaks only one language.</h2>
+    <p style="margin-top:1.25rem" class="quiet">Start in Tamil, borrow a word from English, finish in slang. VaarthAI writes one clean English sentence.</p>
+    <div class="said">
+      <blockquote lang="ta-Latn"><p>“Naalaikku office-ku <mark>late-aa varuven</mark>, start without me.”</p><p lang="en">I’ll come to the office late tomorrow, start without me.</p></blockquote>
+      <blockquote lang="ta-Latn"><p>“Andha padam <mark>semma</mark>, but second half konjam <mark>mokka</mark>.”</p><p lang="en">That movie was awesome, but the second half was a bit lame.</p></blockquote>
+      <blockquote lang="ta"><p>“நான் <mark>வீட்டுக்கு வந்துட்டேன்</mark>, அப்புறம் பேசலாம்.”</p><p lang="en">I’ve reached home, let’s talk later.</p></blockquote>
+    </div>
+    <p class="quiet" style="margin-top:3rem">These examples show what it aims for. It makes mistakes, more in Tamil than in English, so read your text before you send it. Correct a slang word once and VaarthAI remembers it.</p>
+  </section>
+
+  <div class="band">
+    <section class="split" aria-labelledby="use">
+      <h2 id="use">One key. No window to switch to.</h2>
+      <dl>
+        <div><dt>Hold <kbd>Right Ctrl</kbd> and talk</dt><dd>Let go, and the text is typed where your cursor is: a chat, an email, a document.</dd></div>
+        <div><dt>Double-tap to go hands-free</dt><dd>Press it once more to stop.</dd></div>
+        <div><dt>Switched windows too early?</dt><dd>VaarthAI doesn’t type into the new one. It keeps the text for you to copy. It can’t tell when you change chats or tabs inside one window.</dd></div>
+      </dl>
+    </section>
+  </div>
+
+  <section class="split" id="privacy" aria-labelledby="private">
+    <h2 id="private">Your voice stays home.</h2>
+    <dl>
+      <div><dt>It works on your PC, not on a server</dt><dd>After setup, VaarthAI doesn’t need the internet. There is no account and nothing to pay.</dd></div>
+      <div><dt>Nothing is saved unless you say so</dt><dd>Keeping recordings is off until you turn it on. Until then, your history is gone when you quit. Only the words you teach it stay.</dd></div>
+      <div><dt>You can check</dt><dd>Every line is <a href="https://github.com/Hoppdie/vaarthAI">open source</a>, and the README says exactly what the app does with your microphone, keyboard and screen.</dd></div>
+    </dl>
+  </section>
+
+  <div class="band">
+    <section class="split" id="install" aria-labelledby="get">
+      <div>
+        <h2 id="get">Install it</h2>
+        <p style="margin-top:1.25rem" class="notice">Before you download: this first release is for PCs with an NVIDIA graphics card, ideally with 6 GB of memory or more. Without one it runs, but too slowly to be useful. AMD and Intel support is next.</p>
+      </div>
+      <div>
+        <ol>
+          <li><a href="https://github.com/Hoppdie/vaarthAI/archive/refs/heads/main.zip">Download VaarthAI</a> and extract the folder. You need Windows 10 or 11 and about 13 GB of free space while installing.</li>
+          <li>Double-click <code>Setup.cmd</code>. It downloads about 6 GB once, and continues where it stopped if the connection drops.</li>
+          <li>Click into any text box, hold <kbd>Right Ctrl</kbd>, and say something.</li>
+        </ol>
+        <p class="quiet" style="margin-top:1.75rem">Some Windows 11 PCs have Smart App Control, which blocks a part VaarthAI needs. It can’t run there yet. Please leave that protection on.</p>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <div>
+    <a href="https://github.com/Hoppdie/vaarthAI">Source code</a>
+    <a href="https://docs.google.com/forms/d/e/1FAIpQLSfTUHrvn5YmWldh0CSXsHkBukn7rC5_SRIr0cZhy6AWbKqTPg/viewform">Report a problem</a>
+    <a href="https://github.com/Hoppdie/vaarthAI/blob/main/LICENSE">MIT licence</a>
+    <p class="quiet"><span lang="ta">வார்த்தை</span>, vaarthai: Tamil for “word”. Built on OpenAI’s Whisper. An independent project.</p>
+  </div>
+</footer>
+</body>
+</html>
