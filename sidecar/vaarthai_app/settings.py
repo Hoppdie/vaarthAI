@@ -25,6 +25,16 @@ DEFAULTS = {
 }
 
 
+# numbers outside these would crash Qt (or make the shortcut unusable)
+RANGES = {"tap_threshold_ms": (50, 2000), "double_tap_ms": (100, 2000),
+          "pill_x": (-100_000, 100_000), "pill_y": (-100_000, 100_000)}
+
+
+def _usable(key: str, value) -> bool:
+    low, high = RANGES.get(key, (0, 0))
+    return type(value) is type(DEFAULTS[key]) and (key not in RANGES or low <= value <= high)
+
+
 def data_dir() -> Path:
     """Where opted-in recordings go: this Windows user's private folder, not the
     repo (which other accounts can read, and OneDrive may sync). A clone that
@@ -78,11 +88,11 @@ class Settings:
     def load(cls) -> "Settings":
         try:
             data = json.loads(cls.path().read_text(encoding="utf-8-sig"))
-            # drop hand-edited values of the wrong type (a string double_tap_ms
-            # would crash QTimer later) instead of discarding the whole file
+            # drop unusable hand-edited values (a string double_tap_ms would
+            # crash QTimer later) instead of discarding the whole file
             return cls(**{
                 k: data[k] for k in DEFAULTS
-                if k in data and type(data[k]) is type(DEFAULTS[k])
+                if k in data and _usable(k, data[k])
             })
         except Exception:
             return cls()

@@ -67,7 +67,7 @@ class FakeHook:
 
 class FakeResult:
     def __init__(self, text, confidence=0.9):
-        self.text, self.confidence = text, confidence
+        self.text, self.confidence, self.incomplete = text, confidence, False
         self.language, self.language_probs, self.latency_ms, self.duration_s = "ta", None, 700, 2.0
 
 
@@ -95,7 +95,7 @@ AUDIO = np.zeros(16000, np.float32)
 def say(text, confidence=0.9):
     ctl.engine.next = FakeResult(text, confidence)
     ctl._pending += 1
-    ctl._transcribe(controller.Utterance(AUDIO, ctl.store, 0))
+    ctl._transcribe(controller.Utterance(AUDIO, ctl.store, 0, 0, 0))
     pump()
 
 

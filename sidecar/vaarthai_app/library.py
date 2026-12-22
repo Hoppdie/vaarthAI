@@ -10,10 +10,14 @@ import sqlite3
 import sys
 from contextlib import contextmanager
 
+from PySide6.QtCore import QTimer
+
 from .english import is_everyday
 from .glossary import slang_pair
 from .history import Entry
 from .settings import data_dir
+
+SAVE_RETRY_MS = 3000
 
 
 class Library:
@@ -33,7 +37,16 @@ class Library:
             return True
         except OSError as e:
             self.error.emit(f"couldn't save settings: {e}")
+            QTimer.singleShot(SAVE_RETRY_MS, self.save_settings_quietly)
             return False
+
+    def save_settings_quietly(self) -> None:
+        """Keep trying: a "stop saving recordings" that never reached the disk
+        would be undone by the next start."""
+        try:
+            self.cfg.save()
+        except OSError:
+            QTimer.singleShot(SAVE_RETRY_MS, self.save_settings_quietly)
 
     def set_logging(self, enabled: bool) -> None:
         """Settings switch: start/stop saving recordings, live. Affects what is
@@ -114,6 +127,7 @@ class Library:
         if scope == "session":
             self.delete_history([e.id for e in self.session.entries()])
             return
+        self._epoch += 1  # what is still being transcribed must not be saved afterwards
         self._delete(None)
         self.session.forget_saved()
         if self.last_entry and self.last_entry.saved:

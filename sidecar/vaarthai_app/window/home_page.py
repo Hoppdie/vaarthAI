@@ -70,7 +70,7 @@ class StatusPill(GlassFrame):
             return self.problem
         if self.state == "loading":
             return ("Loading speech model…",
-                    "The first start downloads about 3 GB, once. After that, no internet is needed.")
+                    "This can take a minute. If Setup hasn’t downloaded the model yet, that happens now (about 3 GB, once).")
         if self.state == "recording":
             if self.latched:
                 return "Recording hands-free", f"Press {self.key} once to stop."

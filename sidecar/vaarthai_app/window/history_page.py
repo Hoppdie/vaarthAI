@@ -163,7 +163,7 @@ class HistoryPage(Page):
             self.fix_requested.emit(entry)
         elif entry.saved:
             ask = ConfirmDialog(self.window(), "Delete this recording?",
-                                "This removes the audio and text from this PC. You can’t undo this.", "Delete")
+                                "This removes the audio and text from this PC, also from any training list you exported here. You can’t undo this.", "Delete")
             ask.accepted.connect(lambda: self.delete_requested.emit([entry.id]))
             ask.open()
         else:

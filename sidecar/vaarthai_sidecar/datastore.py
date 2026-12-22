@@ -41,7 +41,7 @@ class DataStore:
         self.audio_dir.mkdir(parents=True, exist_ok=True)
         # App calls come from several threads (engine-load, transcribe, Qt main);
         # serialize with a lock instead of per-thread connections.
-        self.db = sqlite3.connect(self.data_dir / "vaarthai.db", check_same_thread=False)
+        self.db = sqlite3.connect(self.data_dir / "vaarthai.db", check_same_thread=False, timeout=1)
         self._lock = threading.Lock()
         self._closed = False
         with self._lock:
@@ -148,7 +148,22 @@ class DataStore:
                     except OSError:
                         failed += 1
                 self.db.execute("VACUUM")
+            else:
+                failed += self._forget_in_lists([utterance_id for (utterance_id,) in gone])
             return failed
+
+    def _forget_in_lists(self, ids: list[str]) -> int:
+        """Take deleted recordings out of exported training lists as well."""
+        failed = 0
+        for f in self.data_dir.glob("manifest*.jsonl"):
+            try:
+                lines = f.read_text(encoding="utf-8").splitlines(keepends=True)
+                kept = [line for line in lines if not any(i in line for i in ids)]
+                if len(kept) < len(lines):
+                    f.write_text("".join(kept), encoding="utf-8")
+            except OSError:
+                failed += 1
+        return failed
 
     def size_bytes(self) -> int:
         return sum(f.stat().st_size for f in self.audio_dir.glob("*.wav"))

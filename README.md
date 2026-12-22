@@ -4,7 +4,7 @@
 
 **Free, private voice dictation for Windows, made for people who think in Tamil and type in English.**
 
-Hold a key, speak **Tamil**, **English** or **Tanglish**, and let go. English text appears in whatever app you're using. Your speech is turned into text on your own PC, by [Whisper](https://github.com/openai/whisper). There is no account, no subscription and no cloud.
+Hold a key, speak **Tamil**, **English** or **Tanglish**, and let go. English text appears in the app you're using. Your speech is turned into text on your own PC, by [Whisper](https://github.com/openai/whisper). There is no account, no subscription and no cloud.
 
 > **For PCs with an NVIDIA graphics card.** VaarthAI runs without one, but far too slowly for daily use. AMD and Intel support is the next big goal.
 
@@ -13,13 +13,13 @@ Hold a key, speak **Tamil**, **English** or **Tanglish**, and let go. English te
 - **Speak naturally.** Switch between Tamil and English mid-sentence. The text is always English.
 - **Works in the app you're in.** Browser, chat, email, editor.
 - **Hold or hands-free.** Hold the key to talk, or double-tap to talk without holding.
-- **Knows some slang, learns yours.** *Semma*, *mokka* and *gethu* are built in. Correct a word once and VaarthAI uses it from then on.
+- **Knows some slang, learns yours.** *Semma*, *mokka* and *gethu* are built in. Correct a slang word once and VaarthAI uses it from then on.
 - **Stays out of the way.** A small glass pill that never takes the focus from your app, and a full window for history, dictionary and settings when you want them.
 - **Careful with your words.** If you switch windows before the text is ready, or the cursor is in a password box it can recognise, nothing is typed and you can copy the text instead.
 
 ## Install
 
-You need Windows 10 (version 2004) or 11, about 10 GB of free space, and ideally an NVIDIA card.
+You need Windows 10 (version 2004) or 11 on a 64-bit Intel or AMD processor, about 13 GB of free space while installing, and ideally an NVIDIA card.
 
 1. Download the code: **Code, Download ZIP** on this page. Extract it to a folder with a short path that isn't in OneDrive.
 2. Double-click **`Setup.cmd`**.
@@ -30,9 +30,9 @@ Setup finds Python (or offers to install it), picks the right version for your g
 |---|---|
 | NVIDIA, 6 GB or more | Whisper large-v3, the best quality. Tight at 6 GB |
 | NVIDIA, 4 GB | Whisper medium. Good English, clearly weaker Tamil |
-| None, AMD or Intel | Runs on the processor. Fine for a try, too slow for daily use |
+| None, AMD, Intel, or under 4 GB | Runs on the processor. Fine for a try, too slow for daily use |
 
-Tested by the author on an RTX 5070 laptop with 8 GB. Reports from other PCs are very welcome.
+Developed on an RTX 5070 laptop with 8 GB; other cards are untested. Reports from other PCs are very welcome.
 
 ## Use it
 
@@ -44,9 +44,9 @@ Tested by the author on an RTX 5070 laptop with 8 GB. Reports from other PCs are
 | See everything | Click the arrows on the pill, or double-click the tray icon |
 | Change the shortcut, pause or quit | Click **⋯** on the pill |
 
-No Right Ctrl on your keyboard? Pick another key under **⋯, Shortcut**. Shortcuts such as Ctrl+C still work normally: VaarthAI notices the second key and doesn't listen.
+No Right Ctrl on your keyboard? Pick another key under **⋯, Shortcut**. Shortcuts such as Ctrl+C still work normally: when VaarthAI notices the second key, it stops listening and throws that sound away.
 
-**Read before you send.** Speech recognition makes mistakes, and Tamil to English is hard for today's models. An amber pencil means VaarthAI got stuck on that recording and had to try again, so check it closely. No amber doesn't mean the text is right.
+**Read before you send.** Speech recognition makes mistakes, and Tamil to English is hard for today's models. An amber pencil means VaarthAI got stuck on that recording, so check it closely. No amber doesn't mean the text is right.
 
 ## Privacy
 
@@ -54,21 +54,21 @@ This app listens to a key, uses the microphone, reads the screen behind its pill
 
 - **Your voice and text are never uploaded.** They are processed on your PC.
 - **Internet:** Setup downloads the software and the speech model. After that VaarthAI works offline and doesn't contact anyone.
-- **Recordings are off** until you turn on *Save recordings on this PC*. Then audio, text and time are kept in `%LOCALAPPDATA%\VaarthAI\data`, and you can delete them in **History**. Until then, history is kept in memory and gone when you quit.
+- **Recordings are off** until you turn on *Save recordings on this PC*. Then the audio, its text, the time, the detected language, a few technical scores and your corrections are kept in `%LOCALAPPDATA%\VaarthAI\data`, and you can delete them in **History**. Until then, history is kept in memory and gone when you quit. Words you teach it stay in your dictionary either way.
 - **Microphone:** open only while you hold the key or talk hands-free. It closes when you lock the PC, and after 10 minutes.
-- **Keyboard:** VaarthAI watches for its shortcut using Windows Raw Input. Other keys are not stored or sent, and it can't block or change your typing.
+- **Keyboard:** Windows tells VaarthAI about every key press, in every app (this is called Raw Input). It uses them only to spot its shortcut. None are stored or sent, and it can't block or change your typing.
 - **Screen:** to look like frosted glass, the pill copies the small area behind itself several times a second, blurs it and paints it. The copy stays in memory and is never saved. While the glass effect is on, the pill hides itself from screenshots and screen sharing. To show it there, turn on *Show the pill in screenshots and recordings* in the tray menu; it is then solid instead of glass. The full window is always visible.
 - **Error log:** `%LOCALAPPDATA%\VaarthAI\errors.log` notes what kind of error happened and where in the code, never what you said.
-- **Reports:** you see the exact details before anything opens in your browser.
+- **Reports:** you see the details before anything opens in your browser. The link also pre-selects the kind of problem.
 
-**To remove everything:** quit VaarthAI, then delete its folder, `%APPDATA%\VaarthAI`, `%LOCALAPPDATA%\VaarthAI` and the speech model in `%USERPROFILE%\.cache\huggingface\hub\models--openai--whisper-large-v3`.
+**To remove everything:** quit VaarthAI, then delete its folder, `%APPDATA%\VaarthAI`, `%LOCALAPPDATA%\VaarthAI` and the folders starting with `models--openai--whisper` in `%USERPROFILE%\.cache\huggingface\hub`. If Setup installed Python for you, remove it in Windows Settings, Apps.
 
 ## Known limits
 
 - **Smart App Control** on some Windows 11 PCs blocks PyTorch, the library that runs the speech model, because its files aren't signed. VaarthAI can't run there yet. Please don't turn protection off for it.
 - **Apps running as administrator** don't accept text from VaarthAI. Copy it from the pill instead.
 - **Some games** ignore dictated text.
-- **Changing browser tabs** while text is on its way isn't noticed, because it is still the same window.
+- **Changing tabs or text boxes inside a browser** while text is on its way isn't noticed, because Windows sees one window. Password boxes are still checked.
 - **Always English.** VaarthAI doesn't write Tamil script.
 
 ## Your own words

@@ -93,4 +93,41 @@ for repo, revision in E._REVISIONS.items():
     assert f'"{repo}", "{revision}"' in setup, f"Setup downloads another version of {repo}"
 assert all(f'"{name}"' in setup for name in E._NEEDED), "Setup leaves out a file the engine needs"
 print("PASS offline start")
+# ---------- one bad window doesn't lose the others ----------
+class OutOfMemory(RuntimeError):
+    pass
+
+
+emptied = []
+cuda = types.SimpleNamespace(OutOfMemoryError=OutOfMemory, empty_cache=lambda: emptied.append(1))
+eng = object.__new__(E.Engine)
+eng._torch = types.SimpleNamespace(cuda=cuda)
+script = []
+
+
+def decode(_window):
+    step = script.pop(0)
+    if isinstance(step, Exception):
+        raise step
+    return step, 0.6, ("ta", 0.9, {"ta": 0.9})
+
+
+eng._decode = decode
+talk = noise(70, 0.0005)
+for at in range(0, 70, 2):
+    talk[SR * at : SR * at + SR] += noise(1, 0.05)
+assert len(E._split_windows(talk)) == 3
+script[:] = ["one", OutOfMemory(), "two", "three"]
+r = eng.transcribe(talk)
+assert (r.text, r.incomplete, emptied) == ("one two three", False, [1]), "memory was free again: nothing is missing"
+script[:] = ["one", OutOfMemory(), OutOfMemory(), "three"]
+r = eng.transcribe(talk)
+assert (r.text, r.incomplete) == ("one three", True) and r.confidence <= E.RESCUED_CONFIDENCE
+script[:] = [RuntimeError("broken")] * 3
+try:
+    eng.transcribe(talk)
+    raise SystemExit("a complete failure must be reported")
+except RuntimeError as e:
+    assert str(e) == "broken"
+print("PASS partial failure")
 print("\nALL PASS")

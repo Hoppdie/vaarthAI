@@ -19,11 +19,15 @@ _KNOWN = (
      "Check that it is connected, then dictate again. What it heard is in Last result."),
     (r"^stopped after", "Stopped after 10 minutes", "What you said is in Last result."),
     (r"^couldn't save settings", "Settings weren’t saved",
-     "Another program has the settings file open. Change the setting again."),
+     "Another program has the settings file open. The change works now, and VaarthAI keeps trying to save it."),
     (r"^mic error", "VaarthAI couldn’t use the microphone",
      "Choose another one in Settings, or allow microphone access for desktop apps in Windows privacy settings."),
     (r"^typing failed", "VaarthAI couldn’t type the text",
      "Copy it from Last result and paste it. Windows won’t let VaarthAI type in apps running as administrator."),
+    (r"^part of the recording", "Part of that recording is missing",
+     "VaarthAI couldn’t turn all of it into text. Check Last result and say the missing part again."),
+    (r"^couldn't save that recording", "That recording wasn’t saved",
+     "The text is fine, but its recording couldn’t be written to the data folder."),
     (r"^transcribe failed", "VaarthAI couldn’t turn that recording into text",
      "Say it again. If it keeps happening, report the problem."),
     (r"^couldn't save glossary", "The word wasn’t saved",
@@ -49,6 +53,8 @@ _NOT_TYPED = {  # inject.NotTyped reasons
               "It is running as administrator. Copy the text from Last result and paste it there."),
     "nowhere": ("There was nowhere to type the text", "Click where the text should go, then copy it from Last result and paste it."),
     "stopped": ("Not typed, because dictation was paused", "The text is in Last result."),
+    "key": ("Not typed, because you pressed another key", "The text is in Last result."),
+    "partly": ("Only part of the text was typed", "The whole text is in Last result."),
 }
 
 
@@ -59,6 +65,8 @@ _PILL = {
     "admin": "Can’t type in this app",
     "nowhere": "Nowhere to type",
     "stopped": "Paused, so not typed",
+    "key": "Another key was pressed",
+    "partly": "Only partly typed",
 }
 
 

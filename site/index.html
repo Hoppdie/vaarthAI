@@ -90,7 +90,9 @@ h1 { font-size: clamp(2.9rem, 1rem + 8.6vw, 7.6rem); line-height: .98; letter-sp
 .mic { flex: none; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--rec); display: grid; place-items: center; }
 .mic svg { width: 1.3rem; height: 1.3rem; }
 .wave { flex: none; display: flex; align-items: center; gap: 4px; height: 1.7rem; }
-.wave i { width: 4px; height: 100%; border-radius: 2px; background: var(--text); transform: scaleY(.25); animation: voice 1.15s ease-in-out infinite alternate; will-change: transform; }
+/* stops by itself within five seconds: endless motion beside text is hard to read past */
+.wave i { width: 4px; height: 100%; border-radius: 2px; background: var(--text); transform: scaleY(.35); animation: voice 1.15s ease-in-out 4 alternate; }
+.wave i:nth-child(3n + 2) { transform: scaleY(.6); } .wave i:nth-child(4) { transform: scaleY(.85); }
 .wave i:nth-child(2) { animation-duration: .9s; } .wave i:nth-child(3) { animation-duration: 1.3s; animation-delay: -.4s; }
 .wave i:nth-child(4) { animation-duration: .8s; animation-delay: -.2s; } .wave i:nth-child(5) { animation-duration: 1.05s; animation-delay: -.7s; }
 .wave i:nth-child(6) { animation-duration: 1.25s; animation-delay: -.1s; } .wave i:nth-child(7) { animation-duration: .95s; animation-delay: -.5s; }
@@ -147,7 +149,7 @@ footer p { flex-basis: 100%; font-weight: 500; }
   </nav>
   <div class="lead">
     <h1>Speak Tamil.<br>Type English.</h1>
-    <p>Hold a key, talk the way you talk, and let go. English text appears in the app you’re already in. Free, for Windows, and your voice never leaves your PC.</p>
+    <p>Hold a key, talk the way you talk, and let go. English text appears in the app you’re in. Free, for Windows, and your voice never leaves your PC.</p>
     <div class="act">
       <a class="button" href="#install">Get VaarthAI</a>
       <span class="notice quiet">Needs an NVIDIA graphics card for daily use</span>
@@ -167,8 +169,8 @@ footer p { flex-basis: 100%; font-weight: 500; }
     <h2 id="mix">Nobody speaks only one language.</h2>
     <p style="margin-top:1.25rem" class="quiet">Start in Tamil, borrow a word from English, finish in slang. VaarthAI writes one clean English sentence.</p>
     <div class="said">
-      <blockquote><p>“Naalaikku office-ku <mark>late-aa varuven</mark>, start without me.”</p><p>I’ll come to the office late tomorrow, start without me.</p></blockquote>
-      <blockquote><p>“Andha padam <mark>semma</mark>, but second half konjam <mark>mokka</mark>.”</p><p>That movie was awesome, but the second half was a bit lame.</p></blockquote>
+      <blockquote lang="ta-Latn"><p>“Naalaikku office-ku <mark>late-aa varuven</mark>, start without me.”</p><p lang="en">I’ll come to the office late tomorrow, start without me.</p></blockquote>
+      <blockquote lang="ta-Latn"><p>“Andha padam <mark>semma</mark>, but second half konjam <mark>mokka</mark>.”</p><p lang="en">That movie was awesome, but the second half was a bit lame.</p></blockquote>
       <blockquote lang="ta"><p>“நான் <mark>வீட்டுக்கு வந்துட்டேன்</mark>, அப்புறம் பேசலாம்.”</p><p lang="en">I’ve reached home, let’s talk later.</p></blockquote>
     </div>
     <p class="quiet" style="margin-top:3rem">These examples show what it aims for. It makes mistakes, more in Tamil than in English, so read your text before you send it. Correct a slang word once and VaarthAI remembers it.</p>
@@ -180,7 +182,7 @@ footer p { flex-basis: 100%; font-weight: 500; }
       <dl>
         <div><dt>Hold <kbd>Right Ctrl</kbd> and talk</dt><dd>Let go, and the text is typed where your cursor is: a chat, an email, a document.</dd></div>
         <div><dt>Double-tap to go hands-free</dt><dd>Press it once more to stop.</dd></div>
-        <div><dt>Switched windows too early?</dt><dd>Nothing lands in the wrong chat. VaarthAI keeps the text and offers to copy it.</dd></div>
+        <div><dt>Switched windows too early?</dt><dd>VaarthAI doesn’t type into the new one. It keeps the text for you to copy. It can’t tell when you change chats or tabs inside one window.</dd></div>
       </dl>
     </section>
   </div>
@@ -189,7 +191,7 @@ footer p { flex-basis: 100%; font-weight: 500; }
     <h2 id="private">Your voice stays home.</h2>
     <dl>
       <div><dt>It works on your PC, not on a server</dt><dd>After setup, VaarthAI doesn’t need the internet. There is no account and nothing to pay.</dd></div>
-      <div><dt>Nothing is recorded unless you say so</dt><dd>Saving is off until you turn it on. Until then, your history is gone when you quit.</dd></div>
+      <div><dt>Nothing is saved unless you say so</dt><dd>Keeping recordings is off until you turn it on. Until then, your history is gone when you quit. Only the words you teach it stay.</dd></div>
       <div><dt>You can check</dt><dd>Every line is <a href="https://github.com/Hoppdie/vaarthAI">open source</a>, and the README says exactly what the app does with your microphone, keyboard and screen.</dd></div>
     </dl>
   </section>
@@ -202,7 +204,7 @@ footer p { flex-basis: 100%; font-weight: 500; }
       </div>
       <div>
         <ol>
-          <li><a href="https://github.com/Hoppdie/vaarthAI/archive/refs/heads/main.zip">Download VaarthAI</a> and extract the folder. You need Windows 10 or 11 and about 10 GB of free space.</li>
+          <li><a href="https://github.com/Hoppdie/vaarthAI/archive/refs/heads/main.zip">Download VaarthAI</a> and extract the folder. You need Windows 10 or 11 and about 13 GB of free space while installing.</li>
           <li>Double-click <code>Setup.cmd</code>. It downloads about 6 GB once, and continues where it stopped if the connection drops.</li>
           <li>Click into any text box, hold <kbd>Right Ctrl</kbd>, and say something.</li>
         </ol>

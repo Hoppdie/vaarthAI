@@ -7,7 +7,6 @@ only there is "is a new recording running?" a question with one answer.
 """
 
 import os
-import sys
 import threading
 import time
 import uuid
@@ -27,6 +26,7 @@ MIN_AUDIO_S = 0.25
 MAX_RECORDING_S = 600    # a forgotten hands-free session ends here
 MIC_SILENT_S = 2.0       # no audio at all for this long: the microphone is gone
 KEY_UP_POLLS = 3         # x100ms with the key physically up: its release was lost
+CHORD_S = 1.0            # another key this soon means a shortcut (Ctrl+C), not dictation
 LATCH_HOLD_MS = 600      # second tap held this long is push-to-talk, not hands-free
 
 
@@ -36,7 +36,9 @@ class Utterance:
     audio: object
     store: object            # the data store if saving was on when they started
     target: int              # window they were in when they finished
-    deliver: bool = True     # False: show the text, don't type it
+    focus: int               # and the control in it
+    epoch: int               # changes when the user deletes all saved recordings
+    withhold: str = ""       # show the text but don't type it, for this inject.NotTyped reason
     id: str = field(default_factory=lambda: str(uuid.uuid4()))
     # filled in by the worker
     text: str = ""
@@ -44,6 +46,8 @@ class Utterance:
     saved: bool = False
     problem: str = ""        # why it wasn't typed, "" if it was
     failed: str = ""         # transcription itself failed
+    incomplete: bool = False  # part of the recording could not be transcribed
+    unsaved: str = ""        # saving was on but failed
 
 
 class Controller(QObject, Library):
@@ -94,6 +98,7 @@ class Controller(QObject, Library):
         # transcribing AND typing, so a second one can't land inside the first.
         self._engine_lock = threading.Lock()
         self._pending = 0                 # utterances being transcribed or typed
+        self._epoch = 0                   # see Utterance.epoch
         self._recording_store = None      # consent as it was when recording started
         self._last_press: float | None = None
         self._press_started: float | None = None
@@ -224,13 +229,18 @@ class Controller(QObject, Library):
         self._stop_and_transcribe()
 
     def _on_chord_main(self) -> None:
-        """Right Ctrl+C is copying, not talking: forget this press."""
+        """Right Ctrl+C is copying, not talking: forget this press. After a second
+        of talking it is more likely a slip, so keep the words, but don't type them:
+        the key may have changed what is selected."""
         self._last_press = self._press_started = None
         if self._unlatch_on_release:
             self._unlatch_on_release = False  # keep listening hands-free
         elif self._latched_now or not self.latched:
             self._set_latched(False)
-            self._cancel_recording()
+            if self._recording_active() and time.monotonic() - self._recording_since > CHORD_S:
+                self._stop_and_transcribe(withhold="key")
+            else:
+                self._cancel_recording()
 
     def _set_latched(self, value: bool) -> None:
         self._latched_now = self._unlatch_on_release = False
@@ -292,14 +302,15 @@ class Controller(QObject, Library):
         """Stop without the user asking. Keep their words, but don't type them:
         they may be looking at something else by now."""
         self._set_latched(False)
-        self._stop_and_transcribe(deliver=False)
+        self._stop_and_transcribe(withhold="stopped")
         self.error.emit(why)
 
-    def _stop_and_transcribe(self, deliver: bool = True) -> None:
+    def _stop_and_transcribe(self, withhold: str = "") -> None:
         self._level_timer.stop()
         if not self._recording_active():
             return
-        u = Utterance(self.recorder.stop(), self._recording_store, inject.foreground_window(), deliver)
+        window, focus = inject.foreground_window(), inject.focused_control()
+        u = Utterance(self.recorder.stop(), self._recording_store, window, focus, self._epoch, withhold)
         if len(u.audio) < SAMPLE_RATE * MIN_AUDIO_S:
             self.state_changed.emit(self._resting_state())
             return
@@ -315,19 +326,19 @@ class Controller(QObject, Library):
                 self._work(u)
             except Exception as e:  # whatever happens, the pill must not hang on "transcribing"
                 self._note_error("transcribe", e)
-                u.failed = str(e)
+                u.failed = str(e) or type(e).__name__
         self._finished.emit(u)
 
     def _work(self, u: Utterance) -> None:
         r = self.engine.transcribe(u.audio)
         if not r.text:
             return
-        u.confidence = r.confidence
+        u.confidence, u.incomplete = r.confidence, r.incomplete
         try:
             u.text = self.glossary.apply(r.text)
         except Exception:
             u.text = r.text  # a bad glossary entry must not eat the utterance
-        if u.store is not None:
+        if u.store is not None and u.epoch == self._epoch:
             try:
                 # raw model output goes to the DB (training data must stay
                 # unpolluted by glossary rewrites)
@@ -336,19 +347,20 @@ class Controller(QObject, Library):
                     r.language_probs, r.latency_ms, r.duration_s, self.cfg.model,
                 )
             except Exception as e:
-                print(f"[vaarthai] datastore log failed: {e}", file=sys.stderr)
+                self._note_error("store", e)
+                u.unsaved = str(e) or type(e).__name__
         u.audio = None
         self._type(u)
 
     def _type(self, u: Utterance) -> None:
         allowed = lambda: not (self.effective_paused() or self._away)
         try:
-            if not u.deliver or not allowed():
-                raise inject.NotTyped("stopped")
-            inject.type_text(u.text + " ", target=u.target, allowed=allowed)
+            if u.withhold or not allowed():
+                raise inject.NotTyped(u.withhold or "stopped")
+            inject.type_text(u.text + " ", target=u.target, focus=u.focus, allowed=allowed)
         except inject.NotTyped as e:
             u.problem = e.reason
-            if u.deliver and e.reason in ("admin", "nowhere"):
+            if not u.withhold and e.reason in ("admin", "nowhere"):
                 self._note_error("typing", e)
         except Exception as e:
             u.problem = "nowhere"
@@ -375,9 +387,15 @@ class Controller(QObject, Library):
             self.undelivered.emit(self.last_entry, u.problem)
             if not busy:
                 self.state_changed.emit("transcribing" if self._pending else "error")
+        elif u.incomplete:
+            self.error.emit("part of the recording failed")
+            if not busy:
+                self.state_changed.emit("transcribing" if self._pending else "error")
         elif not busy:
             self.result.emit(u.text, u.confidence if u.confidence is not None else -1.0)
             self.state_changed.emit("transcribing" if self._pending else "done")
+        if u.unsaved:
+            self.error.emit(f"couldn't save that recording: {u.unsaved}")
 
     # ---------- pause ----------
 
@@ -405,7 +423,7 @@ class Controller(QObject, Library):
         away = fullscreen.user_is_away()
         if away and not self._away and self._recording_active():
             self._set_latched(False)
-            self._stop_and_transcribe(deliver=False)  # nobody is there to see it typed
+            self._stop_and_transcribe(withhold="stopped")  # nobody is there to see it typed
         self._away = away
         fs = self.cfg.auto_pause_fullscreen and fullscreen.foreground_is_fullscreen()
         if not fs:
@@ -415,7 +433,7 @@ class Controller(QObject, Library):
             self.fs_paused = fs
             if fs:
                 self._set_latched(False)
-                self._stop_and_transcribe(deliver=False)  # keep the words, type nothing over the video
+                self._stop_and_transcribe(withhold="stopped")  # keep the words, type nothing over the video
             self.paused_changed.emit(self.effective_paused())
 
     # ---------- microphone ----------

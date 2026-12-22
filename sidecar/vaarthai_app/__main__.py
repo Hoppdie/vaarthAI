@@ -33,7 +33,7 @@ class Relay(QObject):
         if why == "cancel":
             self.relabel()
             return
-        note = {"typing": "Add Ctrl, Alt or Shift to that key", "unsupported": "That key can’t be used"}[why]
+        note = {"typing": "Add Ctrl or Alt to that key", "unsupported": "That key can’t be used"}[why]
         self.win.show_note(note)
         self.full.show_note(note)
 
@@ -168,6 +168,7 @@ def main() -> None:
     ctl.paused_changed.connect(tray.set_paused)
     tray.show()
 
+    app.aboutToQuit.connect(ctl.save_settings_quietly)  # a last try, if a save failed earlier
     win.show()
     ctl.start_engine()
     sys.exit(app.exec())

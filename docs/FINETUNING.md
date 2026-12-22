@@ -21,7 +21,7 @@ Opt-in: turn on *Save recordings on this PC* in settings. Files go to `%LOCALAPP
 
 Ground truth hierarchy: `corrected_transcript` (user-provided) > unflagged model output (assumed correct) > flagged-without-correction (excluded from training, kept for eval).
 
-**Corrections are the gold:** fixes made with the pen (*Teach*) are stored as `corrected_transcript` and exported with weight 2.0. Low-confidence results (< 0.60) stay on the pill longer so they're easier to catch and correct.
+**Corrections are the gold:** fixes made with the pen (*Teach*) are stored as `corrected_transcript` and exported with weight 2.0. Results the engine had to rescue (confidence 0.3 or less) stay on the pill longer so they're easier to catch and correct.
 
 Volume target before first training run: **5–10 hours** of audio (~4–8k utterances).
 

@@ -184,8 +184,8 @@ class KeyboardHook:
             self.cancel_capture()
             self._refuse("cancel")
             return None
-        if name and not held and name.startswith(("Key", "Digit", "Space", "Numpad")):
-            self._refuse("typing")  # every "a" typed anywhere would open the microphone
+        if name and held in (0, MOD_SHIFT) and name.startswith(("Key", "Digit", "Space", "Numpad")):
+            self._refuse("typing")  # every "a" (or "A") typed anywhere would open the microphone
             return None
         if not name:
             self._refuse("unsupported")

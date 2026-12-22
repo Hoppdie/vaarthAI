@@ -32,7 +32,7 @@ app = QApplication([])
 library.data_dir = lambda: Path(os.environ["LOCALAPPDATA"])  # never the developer's own recordings
 
 # ---------- a simulated desktop ----------
-desk = {"window": 1, "password": False, "admin": False, "fullscreen": False, "away": False}
+desk = {"window": 1, "focus": 0, "password": False, "admin": False, "fullscreen": False, "away": False}
 typed: list[tuple[int, str]] = []
 
 
@@ -50,7 +50,7 @@ class FakeUser32:
 
 
 inject.user32 = FakeUser32()
-inject.focused_control = lambda: desk["window"]
+inject.focused_control = lambda: desk["focus"] or desk["window"]
 inject.is_password_box = lambda _hwnd: desk["password"]
 inject.ctypes.get_last_error = lambda: 5 if desk["admin"] else 0
 fullscreen.foreground_is_fullscreen = lambda: desk["fullscreen"]
@@ -66,7 +66,7 @@ class Heard:
     confidence, language, language_probs, latency_ms, duration_s = 0.9, "ta", None, 5, 1.0
 
     def __init__(self, text):
-        self.text = text
+        self.text, self.incomplete = text.removesuffix("[gap]"), text.endswith("[gap]")
 
 
 class FakeEngine:
@@ -126,7 +126,7 @@ def spin(seconds=0.05):
 
 def make(**settings):
     typed.clear()
-    desk.update(window=1, password=False, admin=False, fullscreen=False, away=False)
+    desk.update(window=1, focus=0, password=False, admin=False, fullscreen=False, away=False)
     cfg = Settings()
     for k, v in settings.items():
         setattr(cfg, k, v)
@@ -328,5 +328,88 @@ for i in range(25):  # closing while a recording is being written used to crash 
     assert check.stats()["utterances"] == left, "audio without its row was left behind"
     check.close()
 print("PASS closing the store while saving")
+
+# ---------- found by the second round of testing ----------
+long = "word " * 60
+
+
+def typing_changes(**change):
+    """Dictate a long text and change the desktop once typing has begun."""
+    c = make()
+    c.engine.says = [long]
+    real = inject._post
+
+    def post(hwnd, unit):
+        real(hwnd, unit)
+        if len(typed) == 40:
+            desk.update(change)
+
+    inject._post = post
+    hold(c); spin(0.4)
+    inject._post = real
+    return c
+
+
+for change in ({"password": True}, {"focus": 77}, {"window": 2}):
+    c = typing_changes(**change)
+    assert 40 <= len(typed) <= 64, f"{change}: {len(typed)} characters typed"
+    assert c.missed == [(long, "partly")], c.missed
+c = make()
+c.engine.gate.clear()
+hold(c)
+desk["focus"] = 77  # another box in the same window, before typing starts
+c.engine.gate.set(); spin(0.2)
+assert not typed and c.missed == [("hello", "moved")], c.missed
+
+c = make()
+press(c, True, 1.2); c.on_chord(); app.processEvents(); press(c, False); spin(0.2)
+assert not typed and c.missed == [("hello", "key")], "a slip of the finger must not delete a dictation"
+
+c = make()
+c.engine.says = [MemoryError(), "start and end[gap]"]
+hold(c); spin(0.2)
+assert c.errors == ["transcribe failed: MemoryError"], c.errors
+hold(c); spin(0.2)
+assert text_in(1) == "start and end " and "part of the recording" in c.errors[-1]
+
+c = make()
+c.set_logging(True)
+c.engine.gate.clear()
+hold(c)
+c.clear_history("saved")
+c.engine.gate.set(); spin(0.2)
+assert c.storage()[0] == 0, "deleted means deleted, also for what was still being transcribed"
+c.store.log = lambda *a: (_ for _ in ()).throw(OSError("disk full"))
+hold(c); spin(0.2)
+assert "couldn't save that recording" in c.errors[-1]
+
+folder = Path(tempfile.mkdtemp())
+store = DataStore(folder)
+for uid in ("one", "two"):
+    store.log(uid, np.zeros(16000, np.float32), 16000, uid, 0.5, "ta", None, 1, 1.0, "m")
+(folder / "manifest.jsonl").write_text('{"id": "one", "text": "private"}\n{"id": "two"}\n', encoding="utf-8")
+assert store.delete(["one"]) == 0
+assert (folder / "manifest.jsonl").read_text(encoding="utf-8") == '{"id": "two"}\n', "also gone from exported lists"
+store.close()
+
+import vaarthai_app.settings as settings_mod
+
+library.SAVE_RETRY_MS = 50
+real_write, settings_mod.write_atomic = settings_mod.write_atomic, lambda *a: (_ for _ in ()).throw(PermissionError("open"))
+c.set_logging(False); spin(0.1)
+assert Settings.load().logging_enabled, "(the file still says on)"
+settings_mod.write_atomic = real_write
+spin(0.2)
+assert not Settings.load().logging_enabled, "switching saving off must reach the disk"
+
+Settings.path().write_text('{"pill_x": 99999999999, "double_tap_ms": 99999999999, "tap_threshold_ms": 250}')
+assert (Settings.load().pill_x, Settings.load().double_tap_ms, Settings.load().tap_threshold_ms) == (-1, 400, 250)
+
+from vaarthai_app import glossary as glossary_mod
+
+glossary_mod.path().write_text('{"pakka": null, "gaana": ["a"], "aaru": 6}')
+g = glossary_mod.Glossary()
+assert g.apply("pakka gaana aaru") == "pakka gaana 6" and g.user_words() == {"pakka": "", "aaru": "6"}
+print("PASS second round")
 
 print("\nALL PASS")

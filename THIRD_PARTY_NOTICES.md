@@ -2,7 +2,7 @@
 
 VaarthAI's own code is under the [MIT licence](LICENSE). It relies on the work below.
 
-**This repository contains none of it.** Setup downloads each package from its publisher (pypi.org, download.pytorch.org) and the speech model from huggingface.co, and each package's full licence text arrives with it, in `sidecar\.venv\Lib\site-packages\<package>.dist-info`.
+**This repository contains none of it.** Setup downloads each package from its publisher (pypi.org, download.pytorch.org) and the speech model from huggingface.co, and most packages bring their licence text along, in `sidecar\.venv\Lib\site-packages\<package>.dist-info`.
 
 ## Qt and PySide6 (LGPL)
 

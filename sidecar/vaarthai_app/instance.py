@@ -20,8 +20,9 @@ def first(on_second_start) -> bool:
     one, and return False."""
     # use_last_error: a bare GetLastError() call can see an error code already
     # clobbered by ctypes' own Win32 calls in between
-    kernel32.CreateMutexW(None, False, "VaarthAI-single-instance")
-    running = ctypes.get_last_error() == ERROR_ALREADY_EXISTS
+    mutex = kernel32.CreateMutexW(None, False, "VaarthAI-single-instance")
+    # no handle: it exists but belongs to a VaarthAI started as administrator
+    running = not mutex or ctypes.get_last_error() == ERROR_ALREADY_EXISTS
     event = kernel32.CreateEventW(None, False, False, "VaarthAI-show")
     if running:
         kernel32.SetEvent(event)

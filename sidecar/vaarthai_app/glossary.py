@@ -108,6 +108,13 @@ def slang_pair(before: str, after: str, max_words: int = 3) -> tuple[str, str] |
     return (old, new) if old and new and old.lower() != new.lower() else None
 
 
+def _meaning(value) -> str | None:
+    """A meaning as written in the file; null means "", None = not usable."""
+    if value is None:
+        return ""
+    return str(value).strip() if type(value) in (str, int, float) else None
+
+
 class Glossary:
     def __init__(self):
         self._mtime: float | None = None
@@ -149,12 +156,14 @@ class Glossary:
         self._mtime, self.problem = mtime, ""
         try:
             user = {
-                str(k).strip().lower(): str(v).strip()
+                k.strip().lower(): _meaning(v)
                 for k, v in self._load_user(strict=True).items()
-                if str(k).strip() and not str(k).startswith("_")
+                if k.strip() and not k.startswith("_") and _meaning(v) is not None
             }
         except Exception as e:
             self.problem = str(e) if isinstance(e, ValueError) else ""
+            if isinstance(e, OSError):
+                self._mtime = None  # another program has it open: read it next time
             if self._mapping:
                 return  # malformed json: keep last good mapping, retry on next save
             user = {}  # nothing loaded yet: the built-in words still work
@@ -179,8 +188,8 @@ class Glossary:
     def user_words(self) -> dict[str, str]:
         """The user's entries as stored ("" = built-in switched off).
         Raises ValueError if the file has a typo."""
-        return {key_of(str(k)): str(v).strip() for k, v in self._load_user(strict=True).items()
-                if key_of(str(k)) and not str(k).startswith("_")}
+        return {key_of(k): _meaning(v) for k, v in self._load_user(strict=True).items()
+                if key_of(k) and not k.startswith("_") and _meaning(v) is not None}
 
     def _without(self, *words: str) -> dict:
         gone = {key_of(w) for w in words}

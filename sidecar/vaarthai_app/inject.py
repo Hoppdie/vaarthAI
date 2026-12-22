@@ -8,7 +8,8 @@ post WM_CHAR per UTF-16 unit. Works in classic edit controls, Qt, Win32,
 Chromium fields; games reading raw input won't see it (acceptable).
 
 Text must never land somewhere the speaker didn't mean: type_text() refuses
-when the window changed since they stopped talking, and in password boxes.
+when the window or text box changed since they stopped talking, and in password
+boxes. Both are checked again as typing goes on.
 """
 
 import ctypes
@@ -31,7 +32,7 @@ ERROR_ACCESS_DENIED = 5
 
 class NotTyped(RuntimeError):
     """The text was not typed (or not all of it). `reason` is one of
-    moved | password | admin | nowhere | stopped; the message is for people."""
+    moved | password | admin | nowhere | stopped | key | partly; the message is for people."""
 
     MESSAGES = {
         "moved": "you switched windows, so nothing was typed there",
@@ -39,6 +40,8 @@ class NotTyped(RuntimeError):
         "admin": "this app is running as administrator",
         "nowhere": "no text box is selected",
         "stopped": "dictation was paused",
+        "key": "another key was pressed while dictating",
+        "partly": "typing stopped part of the way through",
     }
 
     def __init__(self, reason: str):
@@ -95,32 +98,40 @@ def clean(text: str) -> str:
     return re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+", " ", text)
 
 
-def type_text(text: str, target: int | None = None, allowed=lambda: True,
+def type_text(text: str, target: int | None = None, focus: int | None = None, allowed=lambda: True,
               chunk: int = 32, delay_s: float = 0.004) -> None:
     """Type into the focused control, or raise NotTyped.
 
-    target: the window that had focus when the user finished speaking.
-    allowed: checked as typing goes on, so Pause and switching windows stop it.
+    target, focus: the window and the control in it that had the keyboard when
+    the user finished speaking. A web page is one control, whatever box is used.
+    allowed: checked as typing goes on, so Pause stops it.
     """
     hwnd = focused_control()
     if not hwnd:
         raise NotTyped("nowhere")
-    if target is not None and foreground_window() != target:
-        raise NotTyped("moved")
-    if is_password_box(hwnd):
-        raise NotTyped("password")
     units = clean(text).encode("utf-16-le")
     # post per UTF-16 code unit (surrogate pairs arrive as two WM_CHARs, which
     # Windows edit controls reassemble)
-    for sent, i in enumerate(range(0, len(units), 2)):
-        if sent % chunk == 0:
-            if sent:
-                time.sleep(delay_s)
-            if not allowed():
-                raise NotTyped("stopped")
-            if target is not None and foreground_window() != target:
-                raise NotTyped("moved")
-        _post(hwnd, units[i] | (units[i + 1] << 8))
+    sent = 0
+    try:
+        for i in range(0, len(units), 2):
+            if sent % chunk == 0:
+                if sent:
+                    time.sleep(delay_s)
+                if not allowed():
+                    raise NotTyped("stopped")
+                if target is not None and foreground_window() != target:
+                    raise NotTyped("moved")
+                if focused_control() != (focus or hwnd):
+                    raise NotTyped("moved")
+                if is_password_box(hwnd):
+                    raise NotTyped("password")
+            _post(hwnd, units[i] | (units[i + 1] << 8))
+            sent += 1
+    except NotTyped as e:
+        if sent:  # "nothing was typed" would have people paste it all a second time
+            raise NotTyped("partly") from e
+        raise
 
 
 def _post(hwnd: int, unit: int) -> None:

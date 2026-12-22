@@ -30,7 +30,7 @@ class SettingsPanel(GlassFrame):
         self.logging = Switch(False)
         # consent: said where the choice is made, not in a tooltip
         self._row("Save recordings on this PC", self.logging,
-                  "Keeps your audio and its text to improve VaarthAI for your voice. Never uploaded.")
+                  "Keeps your audio and its text, for training a better model later. Never uploaded.")
         self.quit_btn = CapsuleButton("Quit VaarthAI", danger=True)
         self._row("Stop VaarthAI", self.quit_btn)
 

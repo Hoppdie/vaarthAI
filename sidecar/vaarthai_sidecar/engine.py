@@ -233,6 +233,7 @@ class TranscriptionResult:
     language_probability: float
     confidence: float | None  # exp(mean logprob) of generated tokens, ~0..1
     language_probs: dict | None  # top-5 {lang: prob}
+    incomplete: bool = False  # some of the recording could not be transcribed
 
 
 def _model_folder(model_id: str) -> str:
@@ -333,11 +334,15 @@ class Engine:
         t0 = time.perf_counter()
         duration_s = len(audio) / SAMPLE_RATE
 
-        texts, confs, weights, lang = [], [], [], None
+        texts, confs, weights, lang, failure = [], [], [], None, None
         for window in _split_windows(audio):
             if not _has_speech(window):
                 continue
-            text, conf, window_lang = self._decode(window)
+            try:
+                text, conf, window_lang = self._decode_with_retry(window)
+            except Exception as e:  # don't lose ten minutes over one window
+                failure = e
+                continue
             if conf is not None:
                 lang = lang or window_lang  # first speech window decides the language
                 if text:
@@ -345,6 +350,11 @@ class Engine:
                 confs.append(conf)
                 weights.append(len(window))
 
+        if failure is not None:
+            if not texts:
+                raise failure
+            confs.append(0.0)
+            weights.append(1)
         if lang is None:
             return TranscriptionResult("", duration_s, 0, "silence", 1.0, None, None)
         language, lang_p, lang_probs = lang
@@ -362,7 +372,17 @@ class Engine:
             language_probability=round(lang_p, 3),
             confidence=confidence,
             language_probs=lang_probs,
+            incomplete=failure is not None,
         )
+
+    def _decode_with_retry(self, window: np.ndarray):
+        """Another app can fill the graphics memory for a moment: free ours, try again."""
+        try:
+            return self._decode(window)
+        except self._torch.cuda.OutOfMemoryError:
+            pass  # outside this block, so the failed attempt's tensors are released
+        self._torch.cuda.empty_cache()
+        return self._decode(window)
 
     def _decode(self, audio: np.ndarray) -> tuple[str, float | None, tuple[str, float, dict]]:
         """Translate one window of at most 30s: (text, confidence, (lang, p, top5)).

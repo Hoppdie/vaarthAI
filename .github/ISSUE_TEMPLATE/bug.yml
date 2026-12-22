@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Issues are public.** Please don't paste private messages, passwords, or your Windows user name. For a private report, use the [form](https://github.com/Hoppdie/vaarthAI/issues/new/choose) instead.
+        **Issues are public.** Please don't paste private messages, passwords, or your Windows user name. For a private report, use the [form](https://docs.google.com/forms/d/e/1FAIpQLSfTUHrvn5YmWldh0CSXsHkBukn7rC5_SRIr0cZhy6AWbKqTPg/viewform) instead.
         இது எல்லோருக்கும் தெரியும் பக்கம். தனிப்பட்ட தகவல்களை ஒட்ட வேண்டாம்.
   - type: dropdown
     id: kind

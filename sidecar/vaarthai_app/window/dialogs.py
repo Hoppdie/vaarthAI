@@ -72,8 +72,8 @@ class ReportDialog(_Sheet):
     def __init__(self, parent, details: str, with_details: str, without: str, github: str):
         super().__init__("Report a problem", parent)
         self.box.addWidget(caption("சிக்கலைத் தெரிவிக்க"))
-        self.box.addWidget(Text("This opens a Google form in your browser with the details below. Google receives them "
-                                "as soon as the page opens.", TEXT_2))
+        self.box.addWidget(Text("This opens a Google form in your browser with the details below. Google, or GitHub "
+                                "if you choose that, receives them and the kind of problem as soon as the page opens.", TEXT_2))
         self.details = QPlainTextEdit(details)
         self.details.setReadOnly(True)
         self.details.setTabChangesFocus(True)

@@ -26,7 +26,7 @@ def write(stage: str, exc: BaseException) -> None:
         code = f" {code}" if isinstance(code, int) else ""
         p = path()
         p.parent.mkdir(parents=True, exist_ok=True)
-        old = p.read_text(encoding="utf-8") if p.exists() else ""
+        old = p.read_text(encoding="utf-8", errors="replace") if p.exists() else ""
         line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {stage}: {type(exc).__name__}{code} at {where or '?'}\n"
         p.write_text((old + line)[-MAX_BYTES:], encoding="utf-8")
     except Exception:

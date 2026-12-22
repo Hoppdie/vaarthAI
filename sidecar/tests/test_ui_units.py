@@ -49,6 +49,8 @@ assert hk.parse_binding("Ctrl+Alt+KeyV") == (KEY_V, 3)
 # after capture the release of the modifier must not trigger another capture
 hook._on_key(CTRL_L, False)
 assert got == ["Ctrl+KeyV"]
+got, hook = capture([(0xA0, True, hk.MOD_SHIFT), (KEY_V, True, hk.MOD_SHIFT)])
+assert got == [] and hook._capturing, "Shift+V is a capital V: every one typed would open the microphone"
 print("PASS hotkey capture")
 
 errors = []

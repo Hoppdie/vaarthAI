@@ -68,7 +68,7 @@ class HelpPage(Page):
         self.report.clicked.connect(self.report_requested)
         self.copy = Button("Copy technical details", "plain", "copy")
         self.copy.clicked.connect(self._copy)
-        self.idea = Text("Tell us what went wrong. You see every detail before anything is sent, and your recordings "
+        self.idea = Text("Tell us what went wrong. You see the details before anything is sent, and your recordings "
                          "aren’t attached.", TEXT_2)
         card.body.addWidget(self.idea)
         card.body.addWidget(Buttons(self.report, self.copy))
@@ -127,7 +127,7 @@ class HelpPage(Page):
         card.body.addWidget(Text(f"VaarthAI {__version__}", TEXT, weight=QFont.Medium))
         card.body.addWidget(Text(
             "From வார்த்தை (vaarthai), Tamil for “word”. Free and open source under the MIT licence. "
-            "Speech model: Whisper large-v3, © OpenAI, also MIT.", TEXT_2))
+            "Speech model: Whisper by OpenAI, also open source.", TEXT_2))
         card.body.addWidget(caption("An independent project, not affiliated with OpenAI.", TEXT_3))
         links = []
         for label, url in (("View the source code", SOURCE_URL), ("Licence", LICENCE_URL)):
