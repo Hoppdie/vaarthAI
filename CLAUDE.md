@@ -12,7 +12,7 @@ Free, local, open-source voice dictation for Windows. English + Tamil + Tanglish
 ## Layout
 - `sidecar/vaarthai_app/`: the PySide6 app. `docs/ARCHITECTURE.md` lists every module.
 - `sidecar/vaarthai_sidecar/`: engine, microphone, datastore, export, CLI.
-- `sidecar/tests/`: `test_slang`, `test_dictation`, `test_ui_units`, `test_motion`, `test_window` need no GPU and run in CI. Run all five after any change to the app. `test_app_e2e` needs a GPU and a microphone: run it after engine or controller changes.
+- `sidecar/tests/`: `test_engine`, `test_slang`, `test_dictation`, `test_ui_units`, `test_motion`, `test_window` need no GPU and run in CI. Run all six after any change to the app. `test_app_e2e` needs the model and a GPU: run it after engine or controller changes.
 - `Setup.cmd` + `scripts/setup.py`: what users run. `VaarthAI.cmd` starts the app.
 - `sidecar/.venv/`: on a python.org Python 3.12 to 3.14, not uv-managed.
 - `data/`: gitignored. New installs save opted-in recordings in `%LOCALAPPDATA%\VaarthAI\data`.

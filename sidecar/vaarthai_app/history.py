@@ -8,6 +8,14 @@ import time
 from dataclasses import dataclass, field, replace
 
 LIMIT = 200  # oldest entries drop off first
+# The engine reports this or less when it had to rescue a repetition loop. Higher
+# scores say nothing useful: ordinary good clips measured 0.33 to 0.68.
+DOUBTFUL = 0.3
+
+
+def is_doubtful(confidence: float | None) -> bool:
+    """Should the user be asked to check this text? Below 0 means unknown."""
+    return confidence is not None and 0 <= confidence <= DOUBTFUL
 
 
 @dataclass(frozen=True)

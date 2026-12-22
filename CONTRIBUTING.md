@@ -18,8 +18,9 @@ cd sidecar
 .venv\Scripts\python.exe tests\test_dictation.py  :: recording, hotkey, typing, consent, no GPU
 .venv\Scripts\python.exe tests\test_ui_units.py   :: shortcut capture, settings, pill, no GPU
 .venv\Scripts\python.exe tests\test_motion.py     :: animation, no GPU
+.venv\Scripts\python.exe tests\test_engine.py     :: loops, silence, offline start
 .venv\Scripts\python.exe tests\test_window.py     :: full window, no GPU
-.venv\Scripts\python.exe tests\test_app_e2e.py    :: whole app; needs an NVIDIA GPU and a microphone
+.venv\Scripts\python.exe tests\test_app_e2e.py    :: whole app; needs the model and an NVIDIA GPU
 ```
 
 All but the last run on every pull request. If you changed the engine or the controller, run the last one yourself and say so in the pull request, with your graphics card.

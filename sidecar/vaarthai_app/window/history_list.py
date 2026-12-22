@@ -11,11 +11,10 @@ from PySide6.QtCore import (QAbstractListModel, QEvent, QLocale, QModelIndex, QP
 from PySide6.QtGui import QFont, QFontMetricsF, QPainter, QPen, QTextLayout, QTextOption
 from PySide6.QtWidgets import QListView, QMenu, QStyle, QStyledItemDelegate, QToolTip
 
-from ..history import Entry
+from ..history import Entry, is_doubtful
 from . import icons
 from .style import (BODY, CARD, CAUTION, GOOD, HOVER, LINE, RADIUS_CONTROL, SMALL, TEXT, TEXT_2, TEXT_3, font)
 
-DOUBTFUL = 0.6  # same line the pill draws before it lights the pen
 ACTIONS = (("copy", "Copy text"), ("fix", "Correct a word"), ("delete", "Delete"))
 _ICONS = {"copy": "copy", "fix": "pen", "delete": "trash"}
 _BUTTON = 32
@@ -38,7 +37,7 @@ def day(when: float) -> str:
 
 def tags(e: Entry, mark_saved: bool = True) -> list[tuple[str, object]]:
     out = []
-    if e.confidence is not None and 0 <= e.confidence < DOUBTFUL and not e.fixed:
+    if is_doubtful(e.confidence) and not e.fixed:
         out.append(("Check this one", CAUTION))
     if e.fixed:
         out.append(("Corrected", GOOD))

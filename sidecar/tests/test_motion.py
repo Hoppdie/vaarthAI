@@ -10,6 +10,7 @@ import tempfile
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["APPDATA"] = tempfile.mkdtemp()
+os.environ["LOCALAPPDATA"] = tempfile.mkdtemp()
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt

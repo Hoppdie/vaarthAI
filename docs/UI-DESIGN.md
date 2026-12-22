@@ -54,7 +54,7 @@ screen shares.
 | Idle | "Hold Right Ctrl to talk"; pencil if there's a result to correct |
 | Recording | red badge, live waveform, red ring. Hands-free first says how to stop |
 | Transcribing | "Writing in English…", an arc orbiting the badge |
-| Done | the text, 1.6 s. Below 0.6 confidence: 4 s, amber pencil |
+| Done | the text, 1.6 s. When the engine had to rescue a loop (confidence 0.3 or less): 4 s, amber pencil |
 | Not typed | why, and a Copy button |
 | Error | plain words; the tooltip says what to do next |
 | Paused | "Dictation paused"; the glass stays solid, only the badge dims |

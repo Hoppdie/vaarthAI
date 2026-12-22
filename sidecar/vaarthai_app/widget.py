@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 from .controls import REC, TEXT_HI, TEXT_MID, WARN, FadeLabel, IconButton
 from .glass import (FONT_FAMILY, RADIUS_SURFACE, SHADOW_BLUR, SHADOW_OFFSET_Y, GlassFrame, GlassHost,
                     paint_glass, paint_shadow)
+from .history import is_doubtful
 from .indicators import Badge, Waveform
 from .motion import PANEL_CLOSE, PANEL_OPEN, Eased, lerp, ramp
 from .panel import SettingsPanel
@@ -23,7 +24,6 @@ MARGIN = SHADOW_BLUR                       # room for the shadow around the surf
 MARGIN_BOTTOM = SHADOW_BLUR + SHADOW_OFFSET_Y
 GAP = 10                                   # pill <-> panel
 SCREEN_INSET = 18                          # pill distance from the work-area bottom
-LOW_CONFIDENCE = 0.6                       # below this, nudge the user to check the result
 BIND_TIMEOUT_MS = 10_000                   # give up waiting for a new shortcut
 _QWIDGETSIZE_MAX = (1 << 24) - 1
 
@@ -416,7 +416,7 @@ class GlassWindow(GlassHost):
     def show_result(self, text: str, confidence: float):
         self.label.setText(text if text else "No speech heard")
         self.label.set_color(TEXT_HI)
-        doubtful = 0 <= confidence < LOW_CONFIDENCE
+        doubtful = is_doubtful(confidence)
         if text:
             self.last_text = text
             self.edit_btn.reveal(True)

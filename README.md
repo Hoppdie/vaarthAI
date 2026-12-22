@@ -46,7 +46,7 @@ Tested by the author on an RTX 5070 laptop with 8 GB. Reports from other PCs are
 
 No Right Ctrl on your keyboard? Pick another key under **⋯, Shortcut**. Shortcuts such as Ctrl+C still work normally: VaarthAI notices the second key and doesn't listen.
 
-**Read before you send.** Speech recognition makes mistakes, and Tamil to English is hard for today's models. A pencil that turns amber means VaarthAI isn't sure.
+**Read before you send.** Speech recognition makes mistakes, and Tamil to English is hard for today's models. An amber pencil means VaarthAI got stuck on that recording and had to try again, so check it closely. No amber doesn't mean the text is right.
 
 ## Privacy
 
@@ -87,7 +87,7 @@ Your words win over the built-in ones, and `""` switches a built-in off.
 
 ## Help make it better
 
-The most useful thing you can send is **a sentence it got wrong**: what you said, what it typed, and what it should have been. See [CONTRIBUTING](CONTRIBUTING.md).
+The most useful thing you can send is **a sentence it got wrong**: what you said, what it typed, and what it should have been. Use **Help, Report a problem** in the app, the [short form](https://docs.google.com/forms/d/e/1FAIpQLSfTUHrvn5YmWldh0CSXsHkBukn7rC5_SRIr0cZhy6AWbKqTPg/viewform) (no account needed), or a GitHub issue. See [CONTRIBUTING](CONTRIBUTING.md).
 
 For developers: [Architecture](docs/ARCHITECTURE.md) · [Design](docs/UI-DESIGN.md) · [Fine-tuning](docs/FINETUNING.md) · [Roadmap](docs/ROADMAP.md)
 

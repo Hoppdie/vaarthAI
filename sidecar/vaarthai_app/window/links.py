@@ -2,8 +2,8 @@
 
 # Report a problem: the form's public responder link and its two entry numbers.
 # While REPLACE is in the link, the action stays hidden everywhere.
-FORM_URL = "https://docs.google.com/forms/d/e/REPLACE_WITH_FORM_ID/viewform"
-FORM_ENTRIES = {"kind": "entry.0", "details": "entry.0"}
+FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLSfTUHrvn5YmWldh0CSXsHkBukn7rC5_SRIr0cZhy6AWbKqTPg/viewform"
+FORM_ENTRIES = {"kind": "entry.313431469", "details": "entry.1963549554"}
 
 REPO = "Hoppdie/vaarthAI"
 SOURCE_URL = f"https://github.com/{REPO}"

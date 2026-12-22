@@ -11,6 +11,7 @@ dependencies = [
     # Control blocks its unsigned DLL. torch's DLLs are unsigned as well and
     # can be blocked by SAC too (see README, Known limitations).
     "transformers>=5",
+    "huggingface-hub",
     "safetensors",
     "accelerate",  # needed by transformers for low_cpu_mem_usage loading
     "sounddevice>=0.5",

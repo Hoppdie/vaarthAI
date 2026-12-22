@@ -1,2 +1,5 @@
-# A link to the no-account report form goes here once the form exists.
 blank_issues_enabled: false
+contact_links:
+  - name: No GitHub account? Use the short form
+    url: https://docs.google.com/forms/d/e/1FAIpQLSfTUHrvn5YmWldh0CSXsHkBukn7rC5_SRIr0cZhy6AWbKqTPg/viewform
+    about: Private report, no sign-in needed. GitHub கணக்கு இல்லையா? இந்தப் படிவத்தில் தெரிவிக்கலாம்.

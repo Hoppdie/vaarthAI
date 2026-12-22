@@ -12,6 +12,7 @@ import time
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["APPDATA"] = tempfile.mkdtemp()
+os.environ["LOCALAPPDATA"] = tempfile.mkdtemp()
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "new", "sidecar") if "window-designer" in HERE else os.path.join(HERE, ".."))
 
@@ -300,9 +301,8 @@ ctl.error.emit(f"typing failed: secret words {Path.home()}")
 pump()
 shown = full.help.details.text() + full.home.status.title.text() + full.home.status.detail.text()
 assert "typing" in shown and "secret" not in shown and str(Path.home()) not in shown, shown
-assert full.help.report.isHidden(), "no form yet: the action must not be offered"
-link = bridge.FORM_URL.replace("REPLACE_WITH_FORM_ID", "A" * 30)
-bridge.FORM_URL, bridge.can_report = link, lambda: True
+assert not full.help.report.isHidden()
+link = bridge.FORM_URL = "https://docs.google.com/forms/d/e/" + "A" * 30 + "/viewform"
 bridge.FORM_ENTRIES = {"kind": "entry.1", "details": "entry.2"}
 import vaarthai_app.window.dialogs as dialogs
 went = []

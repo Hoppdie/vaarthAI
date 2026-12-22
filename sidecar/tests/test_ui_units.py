@@ -11,6 +11,7 @@ import tempfile
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["APPDATA"] = tempfile.mkdtemp()
+os.environ["LOCALAPPDATA"] = tempfile.mkdtemp()
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from PySide6.QtWidgets import QApplication
@@ -73,7 +74,9 @@ from vaarthai_app.widget import MARGIN, GlassWindow
 
 w = GlassWindow()
 w.set_state("done")
-w.show_result("he is so kanjoos", 0.42)
+w.show_result("an ordinary sentence", 0.42)
+assert not w.edit_btn.active, "good clips score 0.33 and up: no warning"
+w.show_result("he is so kanjoos", 0.3)
 assert w.edit_btn.active and w.edit_btn.accent == WARN, "low confidence must light the pen"
 w.set_state("idle")
 assert w.edit_btn.active, "nudge stays until the user acts or speaks again"
@@ -103,5 +106,51 @@ assert "Shortcut isn’t working" in w.label.text()
 w.set_state("done"); w.set_state("idle")
 assert "Shortcut isn’t working" in w.label.text(), "hotkey error must survive state changes"
 print("PASS hotkey error display")
+
+# ---------- starting VaarthAI twice opens the running one ----------
+import time
+
+from vaarthai_app import instance, log
+
+
+class Renamed:
+    """The real kernel32, with names a running VaarthAI doesn't use."""
+
+    def __getattr__(self, name):
+        real = getattr(_kernel32, name)
+        if name not in ("CreateMutexW", "CreateEventW"):
+            return real
+        return lambda *a: real(*a[:-1], f"{a[-1]}-test-{os.getpid()}")
+
+
+_kernel32, instance.kernel32 = instance.kernel32, Renamed()
+shown = []
+assert instance.first(lambda: shown.append(1)) is True
+assert instance.first(lambda: None) is False, "two copies would run"
+end = time.monotonic() + 3
+while not shown and time.monotonic() < end:
+    time.sleep(0.01)
+assert shown == [1], "the running copy was not told to show itself"
+print("PASS second start")
+
+# ---------- the error log says what broke, never what was said ----------
+import threading
+
+hooks = sys.excepthook, threading.excepthook
+sys.excepthook = lambda *a: None
+log.install()
+
+
+def boom():
+    raise RuntimeError("my secret sentence")
+
+
+t = threading.Thread(target=boom)
+t.start()
+t.join()
+sys.excepthook, threading.excepthook = hooks
+kept = log.path().read_text(encoding="utf-8")
+assert "unexpected: RuntimeError at" in kept and "secret" not in kept, kept
+print("PASS error log")
 
 print("\nALL PASS")

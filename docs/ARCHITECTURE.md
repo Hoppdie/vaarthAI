@@ -46,10 +46,12 @@ what the pill shows is decided in `Controller._on_finished`, on the Qt thread.
 1. Hotkey down → `Recorder.start()`; release (or tap in latch mode) → audio array.
 2. `Engine.transcribe`: audio longer than 30 s is split into ≤30 s windows at
    the quietest 100 ms frame (Whisper silently truncates at 30 s); silent
-   windows are skipped by an RMS gate.
+   windows and steady noise are skipped by a level check.
 3. Per window: encoder once → one decoder step for language detection →
    beam search (`num_beams=5`, `task=translate`) → English text; confidence =
-   exp(length-normalized log-prob).
+   exp(length-normalized log-prob). A beam that starts repeating itself is
+   ended during the search; if all of them loop, the window is decoded again
+   without repeats and its confidence is capped at 0.3, which lights the pen.
 4. If saving was on when the user *started* speaking, the raw model output and
    the audio are stored. The glossary is applied after that, so training data is
    never polluted by it.

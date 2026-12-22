@@ -8,9 +8,9 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QPlainTextEdit, QVBoxLay
 
 from ..glass import GlassFrame
 from ..indicators import Badge, Waveform
-from ..history import Entry
+from ..history import Entry, is_doubtful
 from .buttons import Button, Keycap
-from .history_list import DOUBTFUL, clock
+from .history_list import clock
 from .parts import Buttons, Card, Columns, Glyph, Page, Rule, Text, announce, caption
 from .problems import explain, not_typed
 from .style import BODY, CAUTION, DANGER, EDGE, GOOD, HEAD, LIVE, TEXT, TEXT_2, TEXT_3, font
@@ -338,8 +338,7 @@ class HomePage(Page):
         e = self._last
         for w in (self.copy, self.fix, self.last_when, self.all):
             w.setVisible(e is not None)
-        self.last_doubt.setVisible(bool(e and e.confidence is not None and 0 <= e.confidence < DOUBTFUL
-                                        and not e.fixed))
+        self.last_doubt.setVisible(bool(e and is_doubtful(e.confidence) and not e.fixed))
         if e is None:
             self.last_text.setText("What you dictate appears here.")
             self.last_text.set_color(TEXT_2)
