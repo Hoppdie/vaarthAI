@@ -10,6 +10,21 @@ Usage:
 
 import argparse
 import sys
+from pathlib import Path
+
+
+def _resample(audio, rate: int, target: int):
+    """Low-pass below the new Nyquist frequency, then interpolate; plain
+    decimation would fold high sounds down into the speech band."""
+    import numpy as np
+
+    if rate > target:
+        n = 64 * rate // target | 1
+        t = np.arange(n) - n // 2
+        kernel = np.sinc(t * target / rate * 0.95) * np.hamming(n)
+        audio = np.convolve(audio, kernel / kernel.sum(), mode="same")
+    at = np.arange(int(len(audio) * target / rate)) * rate / target
+    return np.interp(at, np.arange(len(audio)), audio).astype(np.float32)
 
 
 def main() -> None:
@@ -29,6 +44,9 @@ def main() -> None:
         print("\n".join(list_input_devices()))
         return
 
+    if args.file and not Path(args.file).is_file():  # before spending a minute on the model
+        sys.exit(f"error: no such file: {args.file}")
+
     import numpy as np
 
     from .engine import SAMPLE_RATE, Engine
@@ -47,7 +65,11 @@ def main() -> None:
     if args.file:
         import wave  # stdlib only: PyAV/soundfile DLLs are blocked by Smart App Control
 
-        with wave.open(args.file, "rb") as wf:
+        try:
+            wf = wave.open(args.file, "rb")
+        except (wave.Error, EOFError) as e:
+            sys.exit(f"error: {args.file} must be a 16-bit PCM WAV ({e})")
+        with wf:
             if wf.getsampwidth() != 2:
                 sys.exit(f"error: {args.file} must be 16-bit PCM WAV (got {wf.getsampwidth() * 8}-bit)")
             sr = wf.getframerate()
@@ -56,8 +78,7 @@ def main() -> None:
             if wf.getnchannels() > 1:
                 audio = audio.reshape(-1, wf.getnchannels()).mean(axis=1)
         if sr != SAMPLE_RATE:
-            idx = np.linspace(0, len(audio) - 1, int(len(audio) * SAMPLE_RATE / sr))
-            audio = audio[idx.astype(int)]
+            audio = _resample(audio, sr, SAMPLE_RATE)
         result = engine.transcribe(audio)
         print(f"\n>> {result.text}")
         print(f"   [{result.duration_s:.1f}s audio, {result.latency_ms}ms, detected={result.language} p={result.language_probability:.2f}]")

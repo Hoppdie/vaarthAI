@@ -1,0 +1,40 @@
+name: Wrong translation or slang
+description: VaarthAI heard you but wrote the wrong English, or missed a Tamil or slang word. / தவறான மொழிபெயர்ப்பு
+labels: [translation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues are public.** Use a short, made-up sentence if the real one is private.
+        For your own PC, the pen button on the pill fixes a word straight away. Report it here so everyone gets the fix.
+        இது எல்லோருக்கும் தெரியும் பக்கம். உண்மையான செய்திக்குப் பதிலாக ஓர் எடுத்துக்காட்டு எழுதுங்கள்.
+  - type: input
+    id: said
+    attributes:
+      label: What did you say?
+      description: Tamil script or Tanglish, whichever is easier. / நீங்கள் சொன்னது
+      placeholder: "machan, innaiku match semma"
+    validations:
+      required: true
+  - type: input
+    id: got
+    attributes:
+      label: What did VaarthAI write?
+      description: VaarthAI எழுதியது
+    validations:
+      required: true
+  - type: input
+    id: want
+    attributes:
+      label: What should it have written?
+      description: Natural English. / சரியான ஆங்கிலம்
+      placeholder: "Dude, today's match was awesome"
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else about the word?
+      description: Where it is used, other spellings, or when it means something different. A region is enough; no address, please.
+    validations:
+      required: false

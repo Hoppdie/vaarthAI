@@ -15,7 +15,7 @@ dependencies = [
     "accelerate",  # needed by transformers for low_cpu_mem_usage loading
     "sounddevice>=0.5",
     "numpy>=1.26",
-    "PySide6>=6.7",
+    "PySide6-Essentials>=6.7",
 ]
 
 [project.urls]

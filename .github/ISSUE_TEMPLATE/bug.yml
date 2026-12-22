@@ -1,0 +1,49 @@
+name: Something is broken
+description: It won't start, doesn't hear you, types nothing, or is too slow. / வேலை செய்யவில்லை
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues are public.** Please don't paste private messages, passwords, or your Windows user name. For a private report, use the [form](https://github.com/Hoppdie/vaarthAI/issues/new/choose) instead.
+        இது எல்லோருக்கும் தெரியும் பக்கம். தனிப்பட்ட தகவல்களை ஒட்ட வேண்டாம்.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What went wrong?
+      options:
+        - VaarthAI won't start, or the engine fails
+        - It doesn't hear me
+        - The text doesn't appear in my app
+        - It's too slow
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw. Name the app you were typing into. / என்ன செய்தீர்கள், என்ன நடந்தது?
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: App details
+      description: In VaarthAI, choose Report a problem, then Copy details, and paste here. If it won't open, write your Windows version and graphics card.
+      placeholder: |
+        VaarthAI 0.2.0
+        Windows 11 build 26300
+        GPU: NVIDIA GeForce RTX 5070 Laptop GPU, 8 GB
+    validations:
+      required: false
+  - type: dropdown
+    id: often
+    attributes:
+      label: How often does it happen?
+      options:
+        - Every time
+        - Sometimes
+        - Just once
+    validations:
+      required: false

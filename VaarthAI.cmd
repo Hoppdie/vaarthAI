@@ -4,7 +4,7 @@ rem Launches the app with no console window.
 setlocal
 set "PYW=%~dp0sidecar\.venv\Scripts\pythonw.exe"
 if not exist "%PYW%" (
-    echo ERROR: venv missing. See README.
+    echo VaarthAI is not installed yet. Run Setup.cmd first.
     pause
     exit /b 1
 )
