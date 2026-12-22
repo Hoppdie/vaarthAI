@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QApplication
 from .controller import Controller
 from .correction import CorrectionDialog
 from .hotkey_hook import KeyboardHook
+from .inject import NotTyped
 from .settings import Settings
 from .tray import Tray
 from .widget import GlassWindow
@@ -47,6 +48,9 @@ def main() -> None:
     ctl.level.connect(win.wave.set_level)
     ctl.result.connect(win.show_result)
     ctl.error.connect(win.show_error)
+    ctl.undelivered.connect(
+        lambda _entry, why: win.show_error(f"Not typed: {NotTyped.MESSAGES[why]}")
+    )
     ctl.ready.connect(win.set_ready_hint)
     ctl.latched_changed.connect(win.set_latched)
     ctl.paused_changed.connect(win.set_paused)
@@ -56,14 +60,15 @@ def main() -> None:
     # thread never fires — that bug made rebinding appear dead).
     hook = KeyboardHook(
         cfg.hotkey, on_hotkey=ctl.on_hotkey, on_captured=ctl.hotkey_captured.emit,
-        on_error=ctl.hotkey_failed.emit,
+        on_error=ctl.hotkey_failed.emit, on_chord=ctl.on_chord,
     )
+    ctl.hook = hook
     ctl.hotkey_failed.connect(win.set_hotkey_error)
 
     def on_captured_mainthread(binding: str) -> None:
         if hook.rebind(binding):
             cfg.hotkey = binding
-            cfg.save()
+            ctl.save_settings()
         win.set_hotkey_label(prettify(cfg.hotkey))
 
     ctl.hotkey_captured.connect(on_captured_mainthread)
@@ -71,23 +76,30 @@ def main() -> None:
 
     # ---- widget -> controller ----
     win.flag_clicked.connect(ctl.flag_last)
-    win.pause_toggled.connect(lambda: ctl.set_paused(not ctl.paused))
-    win.autopause_toggled.connect(lambda v: (setattr(cfg, "auto_pause_fullscreen", v), cfg.save()))
+    win.pause_toggled.connect(ctl.toggle_pause)
+    win.autopause_toggled.connect(lambda v: (setattr(cfg, "auto_pause_fullscreen", v), ctl.save_settings()))
     win.logging_toggled.connect(ctl.set_logging)
 
     def save_position(x: int, y: int) -> None:
         cfg.pill_x, cfg.pill_y = x, y
-        cfg.save()
+        ctl.save_settings()
 
     win.moved.connect(save_position)
     win.restore_position(cfg.pill_x, cfg.pill_y)
 
     # ---- teach: fix the last result -> glossary + training data ----
     teach = CorrectionDialog()
-    win.edit_requested.connect(
-        lambda: teach.open_for(win.last_text, QRect(win.mapToGlobal(win.pill.pos()), win.pill.size()))
-    )
-    teach.saved.connect(ctl.teach)
+    teaching = {"id": None}
+
+    def open_teach() -> None:
+        entry = ctl.last_entry
+        if entry is None:
+            return
+        teaching["id"] = entry.id  # dictating while the dialog is open must not move the fix
+        teach.open_for(entry.text, QRect(win.mapToGlobal(win.pill.pos()), win.pill.size()))
+
+    win.edit_requested.connect(open_teach)
+    teach.saved.connect(lambda heard, fixed: ctl.teach(heard, fixed, teaching["id"]))
     ctl.taught.connect(win.show_note)
 
     win.bind_requested.connect(hook.capture_next)
@@ -99,7 +111,7 @@ def main() -> None:
 
     # ---- tray ----
     tray = Tray(
-        on_pause=lambda: ctl.set_paused(not ctl.paused),
+        on_pause=ctl.toggle_pause,
         on_settings=lambda: (win.show(), win.toggle_settings() if not win.settings_open else None),
         on_quit=app.quit,
         parent=win,

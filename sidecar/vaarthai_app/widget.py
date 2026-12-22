@@ -4,16 +4,18 @@ Layer map (liquid-glass skill): the pill is the one persistent floating
 control -> regular glass. The settings panel is contextual, text-dense and
 grows out of the pill -> thick glass. Everything inside them (buttons,
 switch, keycap, badge) is a fill, never a second glass layer. Material
-rendering lives in glass.py, painted controls in controls.py.
+rendering lives in glass.py, painted controls in controls.py, easing in motion.py.
 """
 
-from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication
-from PySide6.QtWidgets import (QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton,
-                               QVBoxLayout)
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from .controls import REC, WARN, Badge, IconButton, KeyChip, Switch, Waveform
-from .glass import FONT_FAMILY, RADIUS_SURFACE, SHADOW_BLUR, SHADOW_OFFSET_Y, GlassFrame, GlassHost
+from .controls import (REC, TEXT_HI, TEXT_MID, WARN, Badge, CapsuleButton, FadeLabel, IconButton,
+                       KeyChip, Switch, Waveform)
+from .glass import (FONT_FAMILY, RADIUS_SURFACE, SHADOW_BLUR, SHADOW_OFFSET_Y, GlassFrame, GlassHost,
+                    paint_glass, paint_shadow)
+from .motion import PANEL_CLOSE, PANEL_OPEN, Eased, lerp, ramp
 
 PILL_W, PILL_H = 300, 48
 MARGIN = SHADOW_BLUR                       # room for the shadow around the surfaces
@@ -23,25 +25,24 @@ SCREEN_INSET = 18                          # pill distance from the work-area bo
 LOW_CONFIDENCE = 0.6                       # below this, nudge the user to check the result
 _QWIDGETSIZE_MAX = (1 << 24) - 1
 
-_LABEL_MUTED = "color: rgba(255,255,255,0.80); background: transparent;"
-_LABEL_HI = "color: rgba(255,255,255,0.95); background: transparent;"
-_CAPTION = "color: rgba(255,255,255,0.55); background: transparent;"
+# scoped to QLabel: a bare declaration also restyles the label's tooltip
+_LABEL_HI = "QLabel { color: rgba(255,255,255,0.95); background: transparent; }"
+_CAPTION = "QLabel { color: rgba(255,255,255,0.72); background: transparent; }"
 
 
-def _capsule_button(text: str, color: str, fill: str, border: str, hover: str) -> QPushButton:
-    b = QPushButton(text)
-    b.setCursor(Qt.PointingHandCursor)
-    b.setFont(QFont(FONT_FAMILY, 9))
-    # Qt drops a border-radius larger than half the height (square corners),
-    # so pin the height and keep the radius just under half of it
-    b.setFixedHeight(26)
-    b.setStyleSheet(
-        f"QPushButton {{ color: {color}; background: {fill}; border: 1px solid {border};"
-        " border-radius: 12px; padding: 0 14px; }"
-        f"QPushButton:hover {{ background: {hover}; }}"
-        "QPushButton:pressed { padding-top: 1px; }"
-    )
-    return b
+class _Stage(QWidget):
+    """The middle of the pill: label and result buttons, with the waveform laid
+    over the whole width so nothing shifts when they trade places."""
+
+    def __init__(self, wave: Waveform, parent=None):
+        super().__init__(parent)
+        self._wave = wave
+        wave.setParent(self)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        h = self._wave.height()
+        self._wave.setGeometry(0, (self.height() - h) // 2, self.width(), h)
 
 
 class GlassWindow(GlassHost):
@@ -63,6 +64,7 @@ class GlassWindow(GlassHost):
             | Qt.WindowDoesNotAcceptFocus
         )
         self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WA_AlwaysShowToolTips)  # Qt skips tooltips in windows that are never active
         self.state = "loading"
         self.paused = False
         self.settings_open = False
@@ -73,7 +75,12 @@ class GlassWindow(GlassHost):
         self._hotkey_error = ""  # sticky: replaces the idle hint if the hotkey is dead
         self._saved_pill: QPoint | None = None
         self._dragged = False
-        self._fade: QPropertyAnimation | None = None
+        # settings panel: 0 in the pill .. 1 open; eps is a fraction of its travel
+        self._grow = Eased(self, self._grow_changed, eps=0.0015)
+        self._content: QImage | None = None              # the panel's controls while it is moving
+        self._grown = QRect()                            # what the last growing frame covered
+        # one timer for every passing message, so an old one can't cut a new one short
+        self._linger = QTimer(self, singleShot=True, timeout=self._message_over)
         self.last_text = ""  # last typed result; the pen button teaches against it
         self._build()
         self.setFixedSize(PILL_W + 2 * MARGIN, self._collapsed_h())
@@ -85,7 +92,7 @@ class GlassWindow(GlassHost):
         root.setContentsMargins(MARGIN, MARGIN, MARGIN, MARGIN_BOTTOM)
         root.setSpacing(GAP)
 
-        self.pill = GlassFrame(PILL_H / 2, "regular")
+        self.pill = GlassFrame(PILL_H / 2, "regular", interactive=True)
         self.pill.setFixedSize(PILL_W, PILL_H)
         pl = QHBoxLayout(self.pill)
         pl.setContentsMargins(8, 0, 8, 0)  # badge box carries 2px ring margin
@@ -94,29 +101,38 @@ class GlassWindow(GlassHost):
         self.badge = Badge()
         pl.addWidget(self.badge)
 
-        self.label = QLabel("Starting engine…")
-        self.label.setFont(QFont(FONT_FAMILY, 10))
-        self.label.setStyleSheet(_LABEL_MUTED)
-        pl.addWidget(self.label, 1)
-
         self.wave = Waveform()
-        self.wave.hide()
-        pl.addWidget(self.wave, 1)
+        stage = _Stage(self.wave)
+        pl.addWidget(stage, 1)
+        sl = QHBoxLayout(stage)
+        sl.setContentsMargins(0, 0, 0, 0)
+        sl.setSpacing(10)
+
+        self.label = FadeLabel("Starting engine…")
+        self.label.setFont(QFont(FONT_FAMILY, 10))
+        self.pill.hovered.connect(self.label.lift)
+        sl.addWidget(self.label, 1)
+
+        # the flag comes and goes with a result; outermost, so the pen (which
+        # stays) doesn't jump sideways when it leaves
+        self.flag_btn = IconButton("flag")
+        self.flag_btn.hide()
+        self.flag_btn.clicked.connect(self._on_flag)
+        sl.addWidget(self.flag_btn)
 
         self.edit_btn = IconButton("pen")
         self.edit_btn.hide()
         self.edit_btn.setToolTip("Teach: fix the last result (slang is learned)")
         self.edit_btn.clicked.connect(self.edit_requested.emit)
-        pl.addWidget(self.edit_btn)
-
-        self.flag_btn = IconButton("flag")
-        self.flag_btn.hide()
-        self.flag_btn.clicked.connect(self._on_flag)
-        pl.addWidget(self.flag_btn)
+        sl.addWidget(self.edit_btn)
 
         self.menu_btn = IconButton("dots")
         self.menu_btn.clicked.connect(self.toggle_settings)
         pl.addWidget(self.menu_btn)
+
+        # moves anywhere on the pill reach it, so the light can follow the pointer
+        for w in self.pill.findChildren(QWidget):
+            w.setMouseTracking(True)
 
         # settings panel: thick tier, concentric with the pill (same width)
         self.panel = GlassFrame(RADIUS_SURFACE, "thick")
@@ -158,17 +174,11 @@ class GlassWindow(GlassHost):
         self.logging.toggled.connect(self.logging_toggled.emit)
         row("Save recordings for training", self.logging)
 
-        self.pause_btn = _capsule_button(
-            "Pause", "rgba(255,255,255,0.92)", "rgba(255,255,255,0.10)",
-            "rgba(255,255,255,0.14)", "rgba(255,255,255,0.18)",
-        )
+        self.pause_btn = CapsuleButton("Pause")
         self.pause_btn.clicked.connect(self.pause_toggled.emit)
         row("Dictation", self.pause_btn)
 
-        self.quit_btn = _capsule_button(
-            "Quit VaarthAI", "#ff6961", "rgba(255,69,58,0.14)",
-            "rgba(255,69,58,0.30)", "rgba(255,69,58,0.24)",
-        )
+        self.quit_btn = CapsuleButton("Quit VaarthAI", danger=True)
         self.quit_btn.clicked.connect(self.quit_requested.emit)
         row("Close the app", self.quit_btn)
 
@@ -178,12 +188,16 @@ class GlassWindow(GlassHost):
         self.hint.setAlignment(Qt.AlignCenter)
         self.hint.setWordWrap(True)  # never clip: the panel sizes to its content
         self.hint.setStyleSheet(
-            _CAPTION + "border-top: 1px solid rgba(255,255,255,0.10); padding-top: 8px;"
+            _CAPTION + "QLabel { border-top: 1px solid rgba(255,255,255,0.10); padding-top: 8px; }"
         )
         v.addWidget(self.hint)
 
+        self.panel.setParent(self)       # joins the layout only while it is open
         self.panel.hide()
-        root.addWidget(self.panel)
+        # hidden, it still holds its place while its image grows out of the pill
+        policy = self.panel.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.panel.setSizePolicy(policy)
         root.addWidget(self.pill)
 
     def _collapsed_h(self) -> int:
@@ -226,10 +240,17 @@ class GlassWindow(GlassHost):
     def _set_height_keep(self, new_h: int, new_y: int) -> None:
         """Resize + move in one step so the pill never jumps on screen."""
         g = self.geometry()
+        if self._drag_at is not None:       # the grip stays on the same spot of the pill
+            self._drag_at -= QPoint(0, new_y - g.y())
+        self.sampler.hold = True            # one resample below, not one per move and resize
         self.setMinimumHeight(0)
         self.setMaximumHeight(_QWIDGETSIZE_MAX)
         self.setGeometry(g.x(), new_y, g.width(), new_h)
         self.setFixedHeight(new_h)
+        self.sampler.hold = False
+        self.sampler.refresh()
+
+    # ----- settings panel -----
 
     def toggle_settings(self):
         if self.settings_open:
@@ -239,50 +260,103 @@ class GlassWindow(GlassHost):
 
     def _open_panel(self):
         self.settings_open = True
+        if self._content is None:           # fully closed, not caught halfway
+            self._make_room()
+            self._lift_off()
+        self._grow.to(1.0, PANEL_OPEN, self._land)
+
+    def _close_panel(self):
+        self.settings_open = False
+        # closing the panel must always disarm a pending key capture
+        if self.keychip.listening:
+            self._disarm()
+        if self._content is None:           # fully open, not caught halfway
+            self._lift_off()
+        self._grow.to(0.0, PANEL_CLOSE, self._land)
+
+    def _make_room(self):
         ph = self._panel_h()
+        # whole pixels at every Windows scale (100-200 % in steps of 25), so the
+        # pill doesn't shift by half a pixel when the window grows
+        ph += -(ph + GAP) % 4
         self.panel.setFixedHeight(ph)
         # the panel grows out of the pill: upward (the pill lives at the screen
         # bottom), downward only if the user dragged the pill near the top
         pill_top = self.mapToGlobal(self.pill.pos()).y()
         self._panel_above = pill_top - GAP - ph >= self.screen().availableGeometry().top()
         root = self.layout()
-        root.removeWidget(self.panel)
         root.insertWidget(0 if self._panel_above else 1, self.panel)
         new_h = self._collapsed_h() + GAP + ph
         y = self.y() - (ph + GAP) if self._panel_above else self.y()
         self._set_height_keep(new_h, y)
-        self.panel.show()
-        self._fade_in(self.panel)
+        root.activate()
 
-    def _close_panel(self):
-        self.settings_open = False
-        # closing the panel must always disarm a pending key capture
-        if self.keychip.listening:
-            self.keychip.set_listening(False)
-            self.keychip.setText(self._hotkey_label)
-            self.bind_cancelled.emit()
-        ph = self.panel.height()
+    def _lift_off(self):
+        """Swap the live panel for an image of its controls: a frame of the
+        motion then costs one image copy, not a repaint of every control."""
+        dpr = self.devicePixelRatioF()
+        self._content = QImage(self.panel.size() * dpr, QImage.Format_ARGB32_Premultiplied)
+        self._content.setDevicePixelRatio(dpr)
+        self._content.fill(Qt.transparent)
+        self.panel.bare = True
+        self.panel.render(self._content, QPoint(), renderFlags=QWidget.DrawChildren)
+        self.panel.bare = False
         self.panel.hide()
-        y = self.y() + ph + GAP if self._panel_above else self.y()
-        self._set_height_keep(self._collapsed_h(), y)
+        self.sampler.hold = True
+        self._grown = self._grow_rect().toAlignedRect()
 
-    def _fade_in(self, w):
-        # opacity-only motion: reads fine with reduced-motion preferences too
-        effect = QGraphicsOpacityEffect(w)
-        w.setGraphicsEffect(effect)
-        self._fade = QPropertyAnimation(effect, b"opacity", self)
-        self._fade.setDuration(180)
-        self._fade.setStartValue(0.0)
-        self._fade.setEndValue(1.0)
-        self._fade.setEasingCurve(QEasingCurve.OutCubic)
-        self._fade.finished.connect(lambda: w.setGraphicsEffect(None))
-        self._fade.start()
+    def _land(self):
+        """The panel has arrived: fully open, or back inside the pill."""
+        self._content = None
+        self.sampler.hold = False
+        if self.settings_open:
+            self.panel.show()
+            self.sampler.refresh()
+        else:
+            ph = self.panel.height()
+            y = self.y() + ph + GAP if self._panel_above else self.y()
+            self.layout().removeWidget(self.panel)
+            self._set_height_keep(self._collapsed_h(), y)
+        self.update()
+
+    def _grow_rect(self) -> QRectF:
+        """The panel's outline on its way from the pill's outline to its own."""
+        t = self._grow.value
+        a, b = QRectF(self.pill.geometry()), QRectF(self.panel.geometry())
+        # leaves the pill's edge a little narrower than it, then fills out
+        inset = 10 * (1 - ramp(t, 0.0, 0.7))
+        top, bottom = lerp(a.top(), b.top(), t), lerp(a.bottom(), b.bottom(), t)
+        return QRectF(b.left() + inset, top, b.width() - 2 * inset, bottom - top)
+
+    def _grow_changed(self):
+        if self._content is None:
+            return
+        now = self._grow_rect().toAlignedRect()
+        self.update(self._grown.united(now).adjusted(-MARGIN, -MARGIN, MARGIN, MARGIN_BOTTOM))
+        self._grown = now
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if self._content is None or not self._grow.value:
+            return
+        # painted by the window, so it comes out from behind the pill
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        t, r = self._grow.value, self._grow_rect()
+        p.setOpacity(ramp(t, 0.0, 0.15))
+        paint_shadow(p, r, RADIUS_SURFACE, self.devicePixelRatioF(), self.panel.width(), self.panel.height())
+        paint_glass(p, r, RADIUS_SURFACE, "thick", self.sampler, self.mapToGlobal(QPoint(0, 0)))
+        # the controls sit still; the edge uncovers them as they come up
+        p.setClipRect(r.adjusted(0, 6, 0, -6))
+        p.setOpacity(ramp(t, 0.45, 0.95))
+        p.drawImage(QPointF(self.panel.pos()), self._content)
 
     # drag anywhere on the pill
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
             self._drag_at = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
             self._dragged = False
+            self.pill.set_held(self.pill.underMouse())
 
     def mouseMoveEvent(self, e):
         if self._drag_at is not None:
@@ -291,6 +365,7 @@ class GlassWindow(GlassHost):
 
     def mouseReleaseEvent(self, _):
         self._drag_at = None
+        self.pill.set_held(False)
         if self._dragged:
             self._dragged = False
             pill = self.mapToGlobal(self.pill.pos())
@@ -323,48 +398,43 @@ class GlassWindow(GlassHost):
 
     def set_state(self, state: str):
         self.state = state
+        if state not in ("done", "error"):
+            self._linger.stop()     # moved on: whatever was showing has been replaced
         self.badge.set_state(state)
         recording = state == "recording"
         # pen stays available after a result (teaching takes longer than the
         # result's linger) until the next recording replaces it
-        self.edit_btn.setVisible(bool(self.last_text) and not recording)
+        self.edit_btn.reveal(bool(self.last_text) and not recording)
         if recording:
             self._set_nudge(False)  # a new utterance supersedes the doubtful one
-        self.wave.setVisible(recording)
-        self.label.setVisible(not recording)
-        if recording:
             self.wave.start()
         else:
             self.wave.stop()
+        self.label.conceal(recording)
         if state == "idle":
             self._idle_text()
             # result text is drawn bright; reset even if _after_result was skipped
-            self.label.setStyleSheet(_LABEL_MUTED)
-            self.flag_btn.hide()
+            self.label.set_color(TEXT_MID)
+            self.flag_btn.reveal(False)
             self.flag_btn.active = False
         elif state == "loading":
             self.label.setText("Starting engine…")
         elif state == "transcribing":
             self.label.setText("Transcribing…")
-        glow = QColor(REC)
-        glow.setAlpha(140 if recording else 0)
-        self.pill.glow = glow
-        self.pill.update()
-        self.setWindowOpacity(0.55 if self.paused and state == "idle" else 1.0)
+            self.label.set_color(TEXT_MID)
+        self.pill.glow = QColor(REC.red(), REC.green(), REC.blue(), 140 if recording else 0)
 
     def show_result(self, text: str, confidence: float):
-        shown = text if text else "…"
-        fm = QFontMetrics(self.label.font())
-        self.label.setText(fm.elidedText(shown, Qt.ElideRight, 190))
-        self.label.setStyleSheet(_LABEL_HI)
+        self.label.setText(text if text else "…")
+        self.label.set_color(TEXT_HI)
         doubtful = 0 <= confidence < LOW_CONFIDENCE
         if text:
             self.last_text = text
-            self.edit_btn.show()
-            self.flag_btn.show()
+            self.edit_btn.reveal(True)
+            self.flag_btn.reveal(True)
             # low confidence: light the pen amber so the fix is one obvious click
             self._set_nudge(doubtful)
-        QTimer.singleShot(4000 if doubtful else 1600, self._after_result)
+        self._linger.start(4000 if doubtful else 1600)
 
     def _set_nudge(self, on: bool):
         self.edit_btn.active = on
@@ -373,43 +443,38 @@ class GlassWindow(GlassHost):
             "Not sure about this one — click to fix it" if on
             else "Teach: fix the last result (slang is learned)"
         )
-        self.edit_btn.update()
 
     def show_note(self, message: str):
         """Brief confirmation (e.g. a learned word) while nothing else is showing."""
         self._set_nudge(False)  # the doubtful result has been dealt with
         if self.state not in ("idle", "done"):
             return
-        fm = QFontMetrics(self.label.font())
-        self.label.setText(fm.elidedText(message, Qt.ElideRight, 190))
-        self.label.setStyleSheet(_LABEL_HI)
-        QTimer.singleShot(2600, lambda: self.state == "idle" and self.set_state("idle"))
-
-    def _after_result(self):
-        if self.state == "done":
-            self.set_state("idle")
+        self.label.setText(message)
+        self.label.set_color(TEXT_HI)
+        self._linger.start(2600)
 
     def show_error(self, message: str):
-        fm = QFontMetrics(self.label.font())
-        self.label.setText(fm.elidedText(message, Qt.ElideRight, 210))
-        # only clear if nothing moved on (a new recording, or a fatal engine
-        # error that should stay visible)
-        QTimer.singleShot(2800, self._clear_error)
+        self.label.setText(message)
+        self._linger.start(2800)
 
-    def _clear_error(self):
-        if self.state == "error" and self._engine_ok:
+    def _message_over(self):
+        # a fatal engine error stays visible
+        if self.state in ("idle", "done") or (self.state == "error" and self._engine_ok):
             self.set_state("idle")
 
     def set_latched(self, v: bool):
         self.badge.latched = v
-        self.badge.update()
 
     def set_paused(self, v: bool):
         self.paused = v
         self.pause_btn.setText("Resume" if v else "Pause")
+        # the glass stays solid and "Paused" readable; only the emblem dims
+        self.badge.set_asleep(v)
+        self.sampler.set_slow(v)
         if self.state == "idle":
+            self._linger.stop()
             self._idle_text()
-        self.setWindowOpacity(0.55 if v else 1.0)
+            self.label.set_color(TEXT_MID)
 
     def set_ready_hint(self, model: str, device: str):
         self._engine_ok = True
@@ -417,15 +482,17 @@ class GlassWindow(GlassHost):
 
     def _on_flag(self):
         self.flag_btn.active = True
-        self.flag_btn.update()
         self.flag_clicked.emit()
+
+    def _disarm(self):
+        self.keychip.setText(self._hotkey_label)     # text first: the new colour is for the new text
+        self.keychip.set_listening(False)
+        self.bind_cancelled.emit()
 
     def _on_bind_clicked(self):
         if self.keychip.listening:
-            self.keychip.set_listening(False)
-            self.keychip.setText(self._hotkey_label)
-            self.bind_cancelled.emit()
+            self._disarm()
         else:
-            self.keychip.set_listening(True)
             self.keychip.setText("press any key…")
+            self.keychip.set_listening(True)
             self.bind_requested.emit()

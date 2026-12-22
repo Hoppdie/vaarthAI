@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -17,15 +18,38 @@ DEFAULTS = {
     # pill's top-left on screen after the user drags it; -1 = bottom centre
     "pill_x": -1,
     "pill_y": -1,
+    "microphone": "",        # input device name; "" = whatever Windows uses
+    "setup_done": False,     # the full window's Get started list was dismissed
+    "window_place": "",      # full window's saveGeometry(), base64
 }
+
+
+def data_dir() -> Path:
+    """Where opted-in recordings go: this Windows user's private folder, not the
+    repo (which other accounts can read, and OneDrive may sync). A clone that
+    already holds recordings from earlier versions keeps using them."""
+    legacy = Path(__file__).resolve().parent.parent.parent / "data"
+    if (legacy / "vaarthai.db").exists():
+        return legacy
+    return Path(os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA") or ".") / "VaarthAI" / "data"
 
 
 def write_atomic(path: Path, text: str) -> None:
     """Write via a temp file + rename, so a crash mid-save can't leave a
     truncated file behind (which would silently reset settings/glossary)."""
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    for attempt in range(5):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:  # an editor, antivirus or sync tool has it open for a moment
+            if attempt == 4:
+                raise
+            time.sleep(0.05)
 
 
 @dataclass
@@ -38,6 +62,9 @@ class Settings:
     logging_enabled: bool = DEFAULTS["logging_enabled"]
     pill_x: int = DEFAULTS["pill_x"]
     pill_y: int = DEFAULTS["pill_y"]
+    microphone: str = DEFAULTS["microphone"]
+    setup_done: bool = DEFAULTS["setup_done"]
+    window_place: str = DEFAULTS["window_place"]
 
     @staticmethod
     def path() -> Path:

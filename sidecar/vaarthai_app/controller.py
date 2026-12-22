@@ -1,36 +1,70 @@
 """Controller: owns engine/recorder/datastore, runs the dictation state machine.
 
 Hook-thread events arrive via Qt signals (thread-safe); heavy work (model load,
-transcription) runs on a worker thread so the UI never blocks.
+transcription, typing) runs on worker threads so the UI never blocks. Every
+decision about what the UI shows is made on the Qt thread, in _on_finished():
+only there is "is a new recording running?" a question with one answer.
 """
 
-import re
+import os
 import sys
 import threading
 import time
 import uuid
-from pathlib import Path
+from dataclasses import dataclass, field
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from . import fullscreen, inject
-from .glossary import Glossary, slang_pair
+from .diagnostics import ErrorInfo, error_info, private_words
+from .glossary import Glossary
+from .history import Entry, SessionHistory
+from .library import Library
 from .settings import Settings
 
+SAMPLE_RATE = 16_000
+MIN_AUDIO_S = 0.25
+MAX_RECORDING_S = 600    # a forgotten hands-free session ends here
+MIC_SILENT_S = 2.0       # no audio at all for this long: the microphone is gone
+KEY_UP_POLLS = 3         # x100ms with the key physically up: its release was lost
+LATCH_HOLD_MS = 600      # second tap held this long is push-to-talk, not hands-free
 
-class Controller(QObject):
+
+@dataclass
+class Utterance:
+    """One dictation, with everything decided while the user was speaking."""
+    audio: object
+    store: object            # the data store if saving was on when they started
+    target: int              # window they were in when they finished
+    deliver: bool = True     # False: show the text, don't type it
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    # filled in by the worker
+    text: str = ""
+    confidence: float | None = None
+    saved: bool = False
+    problem: str = ""        # why it wasn't typed, "" if it was
+    failed: str = ""         # transcription itself failed
+
+
+class Controller(QObject, Library):
     # UI-facing signals
     state_changed = Signal(str)            # loading|idle|recording|transcribing|done|error
     level = Signal(float)                  # 0..1 mic RMS while recording
     result = Signal(str, float)            # text, confidence (-1 if unknown)
+    undelivered = Signal(object, str)      # Entry, reason: written, but not typed anywhere
     error = Signal(str)
     ready = Signal(str, str)               # model, device
     latched_changed = Signal(bool)
     paused_changed = Signal(bool)
-    taught = Signal(str)                   # human-readable "learned" note
+    taught = Signal(str)                   # human-readable note
+    dictated = Signal(object)              # history.Entry, once per utterance that produced text
+    history_changed = Signal()             # session list or saved recordings changed
+    logging_changed = Signal(bool)         # what saving really is after a switch, not what was asked
 
-    # internal: marshal hook-thread callbacks onto the Qt main thread
-    _hotkey_signal = Signal(bool)
+    # internal: marshal other threads' callbacks onto the Qt main thread
+    _hotkey_signal = Signal(bool, float)
+    _chord_signal = Signal()
+    _finished = Signal(object)
     hotkey_captured = Signal(str)  # emitted (thread-safe) when rebind capture fires
     hotkey_failed = Signal(str)    # emitted (thread-safe) if the hotkey can't register
 
@@ -40,200 +74,291 @@ class Controller(QObject):
         self.engine = None
         self.recorder = None
         self.store = None
+        self.engine_state = "loading"     # loading|ready|failed
+        self._loader: threading.Thread | None = None
+        self.last_error: ErrorInfo | None = None
+        self._private = private_words(os.environ)
         self.paused = False
         self.fs_paused = False
+        self._fs_override = False         # user resumed during a fullscreen app
+        self._away = False                # PC locked
         self.latched = False
         self.glossary = Glossary()
-        # back-to-back utterances spawn overlapping transcribe threads; one
-        # model must not run two generate() calls at once
+        self.session = SessionHistory()
+        self.last_entry: Entry | None = None
+        self.hook = None                  # KeyboardHook, to check the physical key
+        # Utterances finish in the order they were spoken: one lock covers
+        # transcribing AND typing, so a second one can't land inside the first.
         self._engine_lock = threading.Lock()
+        self._pending = 0                 # utterances being transcribed or typed
+        self._recording_store = None      # consent as it was when recording started
         self._last_press: float | None = None
         self._press_started: float | None = None
-        self._last_utterance_id: str | None = None
-        self._last_text = ""  # what was typed for that utterance
+        self._latched_now = False         # hands-free began with the press still held
+        self._unlatch_on_release = False
+        self._key_up_polls = 0
+        self._recording_since = 0.0
+
         self._level_timer = QTimer(self)
         self._level_timer.setInterval(100)
         self._level_timer.timeout.connect(self._pump_level)
-        self._hotkey_signal.connect(self._on_hotkey_main)
-
+        self._tap_timer = QTimer(self)
+        self._tap_timer.setSingleShot(True)
+        self._tap_timer.timeout.connect(self._cancel_recording)
         self._fs_timer = QTimer(self)
         self._fs_timer.setInterval(2000)
         self._fs_timer.timeout.connect(self._poll_fullscreen)
         self._fs_timer.start()
 
+        self._hotkey_signal.connect(self._on_hotkey_main)
+        self._chord_signal.connect(self._on_chord_main)
+        self._finished.connect(self._on_finished)
+
+    def _note_error(self, stage: str, exc: BaseException) -> None:
+        """Remember what went wrong for "Report a problem", scrubbed at once."""
+        self.last_error = error_info(stage, exc, self._private)
+
     # ---------- lifecycle ----------
 
     def start_engine(self) -> None:
-        threading.Thread(target=self._load, daemon=True, name="engine-load").start()
+        """Load the model; call again to retry after a failure."""
+        if self.engine_state == "ready" or (self._loader and self._loader.is_alive()):
+            return
+        self.engine_state = "loading"
+        self.state_changed.emit("loading")
+        self._loader = threading.Thread(target=self._load, daemon=True, name="engine-load")
+        self._loader.start()
 
     def _load(self) -> None:
         try:
             from vaarthai_sidecar.engine import Engine
             from vaarthai_sidecar.record import Recorder
 
-            self.engine = Engine(model_size=self.cfg.model)
+            engine = Engine(model_size=self.cfg.model)
             self.recorder = Recorder()
             if self.cfg.logging_enabled:
                 self._open_store()
-            self.ready.emit(self.cfg.model, self.engine.device)
+            self.engine = engine
+            self.engine_state = "ready"
+            self.ready.emit(self.cfg.model, engine.device)
             self.state_changed.emit("idle")
         except Exception as e:
+            self.engine_state = "failed"
+            self._note_error("engine", e)
             self.error.emit(f"engine failed: {e.__class__.__name__}: {e}")
             self.state_changed.emit("error")
-
-    def _open_store(self) -> None:
-        from vaarthai_sidecar.datastore import DataStore
-
-        self.store = DataStore(Path(__file__).resolve().parent.parent.parent / "data")
-
-    def set_logging(self, enabled: bool) -> None:
-        """Settings switch: start/stop saving recordings for training, live."""
-        self.cfg.logging_enabled = enabled
-        self.cfg.save()
-        if enabled and self.store is None:
-            try:
-                self._open_store()
-            except Exception as e:
-                self.error.emit(f"couldn't open data store: {e}")
-        elif not enabled and self.store is not None:
-            store, self.store = self.store, None
-            store.close()
 
     # ---------- hotkey state machine (hold=PTT, double-tap=toggle) ----------
 
     def on_hotkey(self, pressed: bool) -> None:
-        """Called from the hook thread — bounce to the Qt main thread."""
-        self._hotkey_signal.emit(pressed)
+        """Called from the hook thread — bounce to the Qt main thread. Stamped here:
+        opening a slow (Bluetooth) mic can hold up the main thread for longer than
+        a double-tap lasts."""
+        self._hotkey_signal.emit(pressed, time.monotonic())
 
-    def _on_hotkey_main(self, pressed: bool) -> None:
-        if self.engine is None or self.paused or self.fs_paused:
+    def on_chord(self) -> None:
+        """Hook thread: the hotkey turned out to be part of a shortcut (Ctrl+C)."""
+        self._chord_signal.emit()
+
+    def _on_hotkey_main(self, pressed: bool, now: float) -> None:
+        if self.engine is None or self.effective_paused():
             return
-        now = time.monotonic()
         if pressed:
+            self._tap_timer.stop()
             is_double = (
                 self._last_press is not None
                 and (now - self._last_press) * 1000 < self.cfg.double_tap_ms
+                and self._recording_active()  # nothing to latch onto otherwise
             )
-            self._last_press = now
-            self._press_started = now
+            self._last_press = self._press_started = now
             if self.latched:
-                self._set_latched(False)
-                self._stop_and_transcribe()
+                self._unlatch_on_release = True  # unless it becomes Ctrl+C
             elif is_double:
                 self._set_latched(True)  # recording already running from first tap
+                self._latched_now = True
             else:
                 self._start_recording()
-        else:
-            if self.latched:
-                return
-            held_ms = (now - (self._press_started or now)) * 1000
-            if held_ms >= self.cfg.tap_threshold_ms:
-                self._stop_and_transcribe()
-            else:
-                # Lone short tap: cancel unless it becomes a double-tap.
-                QTimer.singleShot(self.cfg.double_tap_ms, self._maybe_cancel_tap)
-
-    def _maybe_cancel_tap(self) -> None:
-        if self.latched:
             return
-        recent_press = (
-            self._press_started is not None
-            and (time.monotonic() - self._press_started) * 1000 < self.cfg.double_tap_ms
-        )
-        if not recent_press:
+
+        held_ms = (now - (self._press_started or now)) * 1000
+        if self._unlatch_on_release:
+            self._finish_latched()
+        elif self._latched_now:
+            self._latched_now = False
+            if held_ms >= LATCH_HOLD_MS:  # tapped, then held and talked
+                self._finish_latched()
+        elif self.latched or not self._recording_active():
+            return
+        elif held_ms >= self.cfg.tap_threshold_ms:
+            self._stop_and_transcribe()
+        else:
+            # Lone short tap: cancel unless it becomes a double-tap.
+            self._tap_timer.start(self.cfg.double_tap_ms)
+
+    def _finish_latched(self) -> None:
+        self._last_press = None  # a hasty double-tap must not start a new session
+        self._set_latched(False)
+        self._stop_and_transcribe()
+
+    def _on_chord_main(self) -> None:
+        """Right Ctrl+C is copying, not talking: forget this press."""
+        self._last_press = self._press_started = None
+        if self._unlatch_on_release:
+            self._unlatch_on_release = False  # keep listening hands-free
+        elif self._latched_now or not self.latched:
+            self._set_latched(False)
             self._cancel_recording()
 
     def _set_latched(self, value: bool) -> None:
-        self.latched = value
-        self.latched_changed.emit(value)
+        self._latched_now = self._unlatch_on_release = False
+        if value != self.latched:
+            self.latched = value
+            self.latched_changed.emit(value)
 
     # ---------- recording ----------
+
+    def _recording_active(self) -> bool:
+        return self.recorder is not None and self.recorder._stream is not None
 
     def _start_recording(self) -> None:
         if self.recorder is None:
             return
+        self._recording_store = self.store
+        self._key_up_polls = 0
+        self._recording_since = time.monotonic()
         try:
+            self.recorder.device = self.cfg.microphone or None
             self.recorder.start()
         except Exception as e:
+            self._last_press = None
+            self._note_error("microphone", e)
             self.error.emit(f"mic error: {e}")
             self.state_changed.emit("error")
             return
         self._level_timer.start()
         self.state_changed.emit("recording")
 
+    def _resting_state(self) -> str:
+        return "transcribing" if self._pending else "idle"
+
     def _cancel_recording(self) -> None:
+        """Drop the recording, if there is one. Says nothing otherwise: "idle"
+        would tell people to talk to an engine that is loading or has failed."""
         self._level_timer.stop()
-        if self.recorder and self.recorder._stream is not None:
+        self._tap_timer.stop()
+        if self._recording_active():
             self.recorder.stop()
-        self.state_changed.emit("idle")
+            self.state_changed.emit(self._resting_state())
 
     def _pump_level(self) -> None:
-        if self.recorder and self.recorder._chunks:
-            import numpy as np
+        if not self._recording_active():
+            return
+        self.level.emit(min(1.0, self.recorder.level() * 8))
+        if self.recorder.silent_for() > MIC_SILENT_S:
+            self._end_early("mic error: the microphone stopped sending sound")
+        elif time.monotonic() - self._recording_since > MAX_RECORDING_S:
+            self._end_early(f"Stopped after {MAX_RECORDING_S // 60} minutes")
+        elif not self.latched and not self._tap_timer.isActive() and self.hook:
+            # the screen locked or a UAC prompt opened: no key-up will come
+            self._key_up_polls = 0 if self.hook.key_is_down() else self._key_up_polls + 1
+            if self._key_up_polls >= KEY_UP_POLLS:
+                self.hook.release_lost()
+                self._stop_and_transcribe()
 
-            chunk = self.recorder._chunks[-1]
-            rms = float(np.sqrt(np.mean(chunk**2)))
-            self.level.emit(min(1.0, rms * 8))
+    def _end_early(self, why: str) -> None:
+        """Stop without the user asking. Keep their words, but don't type them:
+        they may be looking at something else by now."""
+        self._set_latched(False)
+        self._stop_and_transcribe(deliver=False)
+        self.error.emit(why)
 
-    def _stop_and_transcribe(self) -> None:
-        from vaarthai_sidecar.engine import SAMPLE_RATE
-
+    def _stop_and_transcribe(self, deliver: bool = True) -> None:
         self._level_timer.stop()
-        if self.recorder is None or self.recorder._stream is None:
+        if not self._recording_active():
             return
-        audio = self.recorder.stop()
-        if len(audio) < SAMPLE_RATE // 4:
-            self.state_changed.emit("idle")
+        u = Utterance(self.recorder.stop(), self._recording_store, inject.foreground_window(), deliver)
+        if len(u.audio) < SAMPLE_RATE * MIN_AUDIO_S:
+            self.state_changed.emit(self._resting_state())
             return
+        self._pending += 1
         self.state_changed.emit("transcribing")
-        threading.Thread(
-            target=self._transcribe, args=(audio,), daemon=True, name="transcribe"
-        ).start()
+        threading.Thread(target=self._transcribe, args=(u,), daemon=True, name="transcribe").start()
 
-    def _recording_active(self) -> bool:
-        return self.recorder is not None and self.recorder._stream is not None
+    # ---------- worker thread ----------
 
-    def _transcribe(self, audio) -> None:
-        from vaarthai_sidecar.engine import SAMPLE_RATE
-
-        try:
-            with self._engine_lock:
-                r = self.engine.transcribe(audio)
-        except Exception as e:
-            self.error.emit(f"transcribe failed: {e}")
-            if not self._recording_active():
-                self.state_changed.emit("error")
-            return
-        try:
-            final_text = self.glossary.apply(r.text) if r.text else r.text
-        except Exception:
-            final_text = r.text  # a bad glossary entry must not eat the utterance
-        if r.text:
-            self._last_utterance_id = str(uuid.uuid4())
-            self._last_text = final_text
-            if self.store:
-                try:
-                    # raw model output goes to the DB (training data must stay
-                    # unpolluted by glossary rewrites)
-                    self.store.log(
-                        self._last_utterance_id, audio, SAMPLE_RATE, r.text,
-                        r.confidence, r.language, r.language_probs,
-                        r.latency_ms, r.duration_s, self.cfg.model,
-                    )
-                except Exception as e:
-                    print(f"[vaarthai] datastore log failed: {e}", file=sys.stderr)
+    def _transcribe(self, u: Utterance) -> None:
+        with self._engine_lock:
             try:
-                inject.type_text(final_text + " ")
-            except Exception as e:
-                self.error.emit(f"typing failed: {e}")
-        # the user may already be dictating the next utterance; don't clobber
-        # its "recording" UI with this one's result
-        if self._recording_active():
-            return
-        self.result.emit(final_text, r.confidence if r.confidence is not None else -1.0)
-        self.state_changed.emit("done")
+                self._work(u)
+            except Exception as e:  # whatever happens, the pill must not hang on "transcribing"
+                self._note_error("transcribe", e)
+                u.failed = str(e)
+        self._finished.emit(u)
 
-    # ---------- pause / flag ----------
+    def _work(self, u: Utterance) -> None:
+        r = self.engine.transcribe(u.audio)
+        if not r.text:
+            return
+        u.confidence = r.confidence
+        try:
+            u.text = self.glossary.apply(r.text)
+        except Exception:
+            u.text = r.text  # a bad glossary entry must not eat the utterance
+        if u.store is not None:
+            try:
+                # raw model output goes to the DB (training data must stay
+                # unpolluted by glossary rewrites)
+                u.saved = u.store.log(
+                    u.id, u.audio, SAMPLE_RATE, r.text, r.confidence, r.language,
+                    r.language_probs, r.latency_ms, r.duration_s, self.cfg.model,
+                )
+            except Exception as e:
+                print(f"[vaarthai] datastore log failed: {e}", file=sys.stderr)
+        u.audio = None
+        self._type(u)
+
+    def _type(self, u: Utterance) -> None:
+        allowed = lambda: not (self.effective_paused() or self._away)
+        try:
+            if not u.deliver or not allowed():
+                raise inject.NotTyped("stopped")
+            inject.type_text(u.text + " ", target=u.target, allowed=allowed)
+        except inject.NotTyped as e:
+            u.problem = e.reason
+            if u.deliver and e.reason in ("admin", "nowhere"):
+                self._note_error("typing", e)
+        except Exception as e:
+            u.problem = "nowhere"
+            self._note_error("typing", e)
+
+    # ---------- back on the Qt thread ----------
+
+    def _on_finished(self, u: Utterance) -> None:
+        self._pending -= 1
+        if u.text:
+            self.last_entry = Entry(u.id, u.text, confidence=u.confidence, saved=u.saved)
+            self.session.add(self.last_entry)
+            self.dictated.emit(self.last_entry)
+            self.history_changed.emit()
+        # the user may already be dictating the next one; don't clobber its
+        # "recording" UI. The text is in the session history either way.
+        busy = self._recording_active()
+        if u.failed:
+            self.error.emit(f"transcribe failed: {u.failed}")
+            if not busy:
+                self.state_changed.emit("transcribing" if self._pending else "error")
+        elif u.problem:
+            self.undelivered.emit(self.last_entry, u.problem)
+            if not busy:
+                self.state_changed.emit("transcribing" if self._pending else "error")
+        elif not busy:
+            self.result.emit(u.text, u.confidence if u.confidence is not None else -1.0)
+            self.state_changed.emit("transcribing" if self._pending else "done")
+
+    # ---------- pause ----------
+
+    def effective_paused(self) -> bool:
+        return self.paused or self.fs_paused
 
     def set_paused(self, value: bool) -> None:
         self.paused = value
@@ -242,16 +367,26 @@ class Controller(QObject):
             self._cancel_recording()
         self.paused_changed.emit(self.effective_paused())
 
-    def effective_paused(self) -> bool:
-        return self.paused or self.fs_paused
+    def toggle_pause(self) -> None:
+        """What the Pause/Resume buttons do: "Resume" always resumes, also when a
+        fullscreen app caused the pause (until that app is left)."""
+        if not self.effective_paused():
+            self.set_paused(True)
+            return
+        self._fs_override = self.fs_paused
+        self.fs_paused = False
+        self.set_paused(False)
 
     def _poll_fullscreen(self) -> None:
-        if not self.cfg.auto_pause_fullscreen:
-            if self.fs_paused:
-                self.fs_paused = False
-                self.paused_changed.emit(self.effective_paused())
-            return
-        fs = fullscreen.foreground_is_fullscreen()
+        away = fullscreen.user_is_away()
+        if away and not self._away and self._recording_active():
+            self._set_latched(False)
+            self._stop_and_transcribe(deliver=False)  # nobody is there to see it typed
+        self._away = away
+        fs = self.cfg.auto_pause_fullscreen and fullscreen.foreground_is_fullscreen()
+        if not fs:
+            self._fs_override = False
+        fs = fs and not self._fs_override
         if fs != self.fs_paused:
             self.fs_paused = fs
             if fs:
@@ -259,40 +394,15 @@ class Controller(QObject):
                 self._cancel_recording()
             self.paused_changed.emit(self.effective_paused())
 
-    def flag_last(self) -> None:
-        if self.store and self._last_utterance_id:
-            self.store.flag(self._last_utterance_id)
+    # ---------- microphone ----------
 
-    def teach(self, heard: str, corrected: str) -> None:
-        """User fixed the last result in the Teach dialog.
+    def microphones(self, rescan: bool = False) -> tuple[list[str], str]:
+        """(names to choose from, name of the Windows default)."""
+        try:
+            from vaarthai_sidecar import record
 
-        Learns a slang pair into the glossary, and stores the corrected
-        sentence against the utterance (weighted 2x in the fine-tune export).
-        `heard` is either the full last sentence (edited in place) or just
-        the wrong word/phrase typed on its own.
-        """
-        last = self._last_text
-        if last and heard.strip().lower() == last.strip().lower():
-            sentence = corrected
-            pair = slang_pair(heard, corrected)
-        else:
-            pair = (heard, corrected) if len(heard.split()) <= 3 else None
-            # rebuild the corrected sentence so short pairs also yield training data
-            hit = re.compile(r"\b" + re.escape(heard) + r"\b", re.IGNORECASE)
-            sentence = hit.sub(lambda _: corrected, last) if last and hit.search(last) else None
-
-        notes = []
-        if pair:
-            try:
-                self.glossary.add(*pair)
-                notes.append(f"Learned “{pair[0]}” → “{pair[1]}”")
-            except (OSError, ValueError) as e:  # ValueError: glossary.json has a typo
-                self.error.emit(f"couldn't save glossary: {e}")
-        if sentence and self.store and self._last_utterance_id:
-            try:
-                self.store.flag(self._last_utterance_id, sentence)
-                notes.append("saved for training")
-            except Exception as e:
-                print(f"[vaarthai] datastore flag failed: {e}", file=sys.stderr)
-        if notes:
-            self.taught.emit(" · ".join(notes))
+            if rescan and not self._recording_active():
+                record.rescan()
+            return record.microphones(), record.default_microphone()
+        except Exception:
+            return [], ""  # no input device, or audio is unavailable
