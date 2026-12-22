@@ -11,7 +11,7 @@ only on floating functional UI), not Apple's visual assets.
 |---|---|---|---|
 | Pill | yes | regular | the one persistent control floating above every app |
 | Settings panel | yes | thick | contextual, text-dense; grows out of the pill |
-| Teach dialog | yes | thick | temporary text-entry overlay |
+| Full window, dialogs | no | solid | content to read and edit |
 | Buttons, switch, keycap, badge | no | fills | never glass inside glass |
 | Tray menu | no | native | system UI |
 
@@ -50,23 +50,35 @@ screen shares.
 
 | State | Pill |
 |---|---|
-| Loading | pulsing mic badge, "Starting engine…" |
-| Idle | "Hold Right Ctrl to talk"; ⋯ menu; pen if there's a result to teach against |
-| Recording | red badge, live 9-bar waveform, red glow ring; latch adds a pulsing ring |
-| Transcribing | "Transcribing…" + a quarter-arc orbiting the badge |
-| Done | result text (bright) + flag + pen; lingers 1.6 s. Below 0.6 confidence: lingers 4 s and the pen turns amber (nudge) until taught or the next recording |
-| Error | message; clears after 2.8 s unless the engine itself failed |
-| Paused | window at 55 % opacity, "Paused" |
-| Hotkey failed | "Hotkey unavailable — restart VaarthAI" replaces the idle hint (sticky) |
+| Loading | pulsing badge, "Loading speech model…" |
+| Idle | "Hold Right Ctrl to talk"; pencil if there's a result to correct |
+| Recording | red badge, live waveform, red ring. Hands-free first says how to stop |
+| Transcribing | "Writing in English…", an arc orbiting the badge |
+| Done | the text, 1.6 s. Below 0.6 confidence: 4 s, amber pencil |
+| Not typed | why, and a Copy button |
+| Error | plain words; the tooltip says what to do next |
+| Paused | "Dictation paused"; the glass stays solid, only the badge dims |
 
-## Motion
+Red means recording, or something that can't be undone. Nothing else.
 
-- Settings panel opens **upward** out of the pill (downward only if the pill
-  was dragged near the top of the screen); the pill never moves. 180 ms
-  opacity fade — opacity-only, so it suits reduced-motion users too.
-- No bounce, no decorative motion.
-- The pill remembers where you dragged it (falls back to bottom centre if that
-  spot is no longer on any screen).
+## Motion (`motion.py`)
+
+One critically damped spring for everything: quick to start, never overshoots, and
+interruptible, so a reversed hover continues from where it is. Hover 160/260 ms
+in/out, press 80/220, text 260/140, panel 320/240. The panel grows out of the
+pill, and the pill never moves. One shared timer runs only while something moves;
+at rest there is none. With Windows "Animation effects" off, changes are instant.
+
+## Full window (`window/`)
+
+Opens from the pill or the tray. An ordinary, resizable, solid window: glass is for
+floating controls, not for reading. Fully usable by keyboard, with accessible names.
+It appears in screenshots; the pill doesn't.
+
+## Words
+
+Sentence case. Say what happened and what to do next; never show an exception.
+Consent is explained next to the switch, never in a tooltip.
 
 ## Typography
 

@@ -12,37 +12,34 @@ One process, one job: hotkey → mic audio → Whisper → English text typed in
 > (Dec 2026). A Microsoft-signed ONNX Runtime backend is the candidate replacement.
 
 ```
-┌──────────────────────────────────────────────────────────┐
-│ python -m vaarthai_app            (PySide6 / Qt)         │
-│                                                          │
-│  hotkey_hook.py  Raw Input (WM_INPUT) on a message-only  │
-│                  window — observes keys, can never block │
-│                  or eat them; capture-for-rebind         │
-│  controller.py   state machine (hold = push-to-talk,     │
-│                  double-tap = latch), owns engine,       │
-│                  recorder, store, glossary; Teach flow   │
-│  glossary.py     built-in Tanglish slang + user          │
-│                  glossary.json, applied before typing    │
-│  inject.py       WM_CHAR posted to the focused control   │
-│  widget.py       pill + settings panel                   │
-│  glass.py        self-rendered Liquid Glass material     │
-│  controls.py     badge, waveform, buttons, switch, keycap│
-│  correction.py   Teach dialog                            │
-│  fullscreen.py   SHQueryUserNotificationState auto-pause │
-│  tray.py         tray icon: pause / settings / quit      │
-│                                                          │
-│  imports directly (same venv):                           │
-│  vaarthai_sidecar.engine     whisper-large-v3 fp16 CUDA, │
-│                              torch + transformers        │
-│  vaarthai_sidecar.record     sounddevice 16 kHz mono     │
-│  vaarthai_sidecar.datastore  SQLite + WAV (opt-in)       │
-└──────────────────────────────────────────────────────────┘
+vaarthai_app/                     (PySide6 / Qt, one process)
+  hotkey_hook.py  Raw Input on a message-only window: observes keys, can never
+                  block them; shortcut capture; tells dictation from Ctrl+C
+  controller.py   the dictation state machine; one Utterance per recording
+  library.py      session history, saved recordings, corrections
+  inject.py       types into the focused control, or says why it didn't
+  uia.py          asks Windows whether the focused box is a password box
+  glossary.py     built-in slang + the user's words, applied before typing
+  english.py      everyday words a correction must never turn into a rule
+  history.py      this session's dictations, in memory only
+  diagnostics.py  scrubbed details for "Report a problem"
+  widget.py       the pill; panel.py its settings panel
+  glass.py        the material; controls.py, indicators.py painted controls
+  motion.py       one easing clock for every animation
+  window/         the full window; bridge.py is its only link to the controller
+  fullscreen.py   fullscreen apps and a locked PC
+  settings.py     settings.json, where recordings go
+vaarthai_sidecar/
+  engine.py       Whisper on torch + transformers
+  record.py       microphone, 16 kHz mono
+  datastore.py    SQLite + WAV, opt-in
+  export.py, cli.py
 ```
 
-Threads: Qt main (UI + state machine) · rawinput (Win32 message loop) ·
-engine-load (once) · transcribe (per utterance, serialized on an engine lock) ·
-sounddevice callback. Hook events cross into Qt via a `Signal` — never touch Qt
-from the hook thread.
+Threads: Qt main (UI and every decision about state) · rawinput · engine-load ·
+one transcribe thread per utterance, serialized by a lock that also covers
+typing · the audio callback. Other threads reach Qt only through signals, and
+what the pill shows is decided in `Controller._on_finished`, on the Qt thread.
 
 ## Pipeline per utterance
 
@@ -53,9 +50,12 @@ from the hook thread.
 3. Per window: encoder once → one decoder step for language detection →
    beam search (`num_beams=5`, `task=translate`) → English text; confidence =
    exp(length-normalized log-prob).
-4. `Glossary.apply` rewrites known slang; the **raw** model output is what gets
-   logged, so training data is never polluted by glossary rewrites.
-5. `inject.type_text` posts the text; the widget shows it briefly.
+4. If saving was on when the user *started* speaking, the raw model output and
+   the audio are stored. The glossary is applied after that, so training data is
+   never polluted by it.
+5. The text is typed only if the window is still the one the user was in when
+   they finished, dictation isn't paused, and the focus isn't in a password box.
+   Otherwise `undelivered` carries it to the UI with the reason.
 
 ## Key decisions
 
@@ -67,18 +67,14 @@ from the hook thread.
 | Fullscreen auto-pause | `SHQueryUserNotificationState` | Rect-vs-monitor checks wrongly fire for maximized windows |
 | Glass | Self-rendered (capture-excluded window samples the desktop behind it) | The system acrylic blurs the window's whole rectangle; it can't be clipped to a rounded pill. See [UI-DESIGN.md](UI-DESIGN.md) |
 | Slang | Built-in glossary + user overrides + Teach | Fixes output today; every correction is also stored as training data for the Phase 4 fine-tune |
-| Recording storage | Opt-in, local `data/` | Never on silently; nothing leaves the machine |
-
-## Legacy (still in repo, unused by the app)
-
-`vaarthai_sidecar/server.py` — the stdio JSON protocol from the two-process era,
-kept as the integration point if a non-Python shell ever returns.
-`vaarthai_sidecar/cli.py` — terminal dictation loop, handy for engine tests
-(`sidecar\run.cmd`, `--smoke`, `--file x.wav`).
+| Recording storage | Opt-in, `%LOCALAPPDATA%\VaarthAI\data` | Private to the Windows user, never inside a synced or shared repo folder. A clone that already has `data/vaarthai.db` keeps using it |
 
 ## Failure handling
 
-- Engine load failure → the pill shows the error and stays in the error state.
+- Engine load failure → a plain-language error stays on the pill; the full window
+  offers a retry. "idle" is never announced by an engine that isn't ready.
+- The microphone closes when the key-up is lost (lock screen, UAC), when the PC is
+  locked, when the device stops delivering audio, and after 10 minutes.
 - Mic open failure → error state; hotkey presses while broken are no-ops.
 - A finished transcription never overwrites the UI of a recording already in progress.
 - Typing into elevated (administrator) windows fails: Windows blocks messages across

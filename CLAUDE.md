@@ -2,7 +2,7 @@
 
 Free, local, open-source voice dictation for Windows. English + Tamil + Tanglish speech → English text, typed system-wide. Engine: **torch + transformers Whisper large-v3, fp16 CUDA**. Stack: pure Python (PySide6 shell + engine in one process).
 
-**HARD CONSTRAINT — Smart App Control (SAC).** The primary dev machine runs SAC, which blocks unsigned DLLs and ALL locally-compiled binaries. Banned: Rust/C/C++ build outputs, faster-whisper/ctranslate2, numba/llvmlite. Known-good (bare-import-tested Dec 2026): transformers, safetensors, tokenizers, PySide6, sounddevice, onnxruntime (Microsoft-signed), numpy, av. **torch is now BLOCKED**: its DLLs are unsigned and only ran while SAC's cloud reputation allowed them; a Windows update revoked that (WinError 4551). Prefer signed binaries; bare-import-test any new native wheel before building on it.
+**Smart App Control (SAC).** Many Windows 11 PCs run it. It blocks unsigned DLLs, including torch's, unless Microsoft's cloud happens to trust them. Don't add locally compiled binaries, faster-whisper/ctranslate2 or numba. Prefer signed binaries (onnxruntime is Microsoft-signed). A PC with SAC off proves nothing about SAC. Never tell users to switch it off.
 
 ## Ground rules
 - Do what's asked; nothing more. Read a file before editing it. Keep files under ~500 lines.
@@ -10,19 +10,18 @@ Free, local, open-source voice dictation for Windows. English + Tamil + Tanglish
 - Prefer editing existing files over creating new ones. No docs files unless asked.
 
 ## Layout
-- `sidecar/vaarthai_app/` — PySide6 app: Raw Input hotkey, Liquid Glass widget (`glass.py`, `controls.py`, `widget.py`), Teach dialog, tray, injection, controller, slang glossary.
-- `sidecar/vaarthai_sidecar/` — engine (torch/transformers), mic capture, SQLite datastore, export, CLI, legacy stdio server.
-- `sidecar/tests/test_slang.py` — CPU-only glossary + Teach tests; run after glossary/controller changes.
-- `sidecar/tests/test_ui_units.py` — CPU-only hotkey capture, settings and widget-state tests; run after UI/hotkey changes.
-- `sidecar/tests/test_app_e2e.py` — offscreen full-app test (needs GPU + mic); run after any engine/controller change.
-- `sidecar/.venv/` — venv on a system (python.org) Python, not uv-managed.
-- `docs/` — ARCHITECTURE, ROADMAP, FINETUNING, UI-DESIGN.
-- `data/` — gitignored utterance logs for the fine-tune loop (opt-in).
-- Launch app: `VaarthAI.cmd` (repo root). CLI test loop: `sidecar\run.cmd`.
+- `sidecar/vaarthai_app/`: the PySide6 app. `docs/ARCHITECTURE.md` lists every module.
+- `sidecar/vaarthai_sidecar/`: engine, microphone, datastore, export, CLI.
+- `sidecar/tests/`: `test_slang`, `test_dictation`, `test_ui_units`, `test_motion`, `test_window` need no GPU and run in CI. Run all five after any change to the app. `test_app_e2e` needs a GPU and a microphone: run it after engine or controller changes.
+- `Setup.cmd` + `scripts/setup.py`: what users run. `VaarthAI.cmd` starts the app.
+- `sidecar/.venv/`: on a python.org Python 3.12 to 3.14, not uv-managed.
+- `data/`: gitignored. New installs save opted-in recordings in `%LOCALAPPDATA%\VaarthAI\data`.
 
 ## Core invariants
 - Whisper is always called with `task=translate` → English output regardless of input language. No language toggle in v1.
-- All processing is local. Audio never leaves the machine. Saving recordings is opt-in.
+- All processing is local. Audio never leaves the machine. Saving recordings is opt-in, and an utterance keeps the consent it was started under.
+- Text is typed only where the user was when they finished speaking, never into password boxes, and never with control characters.
+- A built-in slang entry must not match an English word, a name or an abbreviation.
 - 8GB VRAM budget (RTX 5070 reference): large-v3 runs fp16 (~3.5GB); fine-tuning uses LoRA/QLoRA, not full fine-tune.
 
 ## Build & verify

@@ -12,7 +12,7 @@ use app → log utterances → flag/correct mistakes → export dataset
 
 ## Data collection (Phase 3)
 
-Opt-in: turn on *Save recordings for training* in the settings panel. Audio on disk, metadata in SQLite (`data/vaarthai.db`):
+Opt-in: turn on *Save recordings on this PC* in settings. Files go to `%LOCALAPPDATA%\VaarthAI\data` (older clones: `data/`). Audio on disk, metadata in SQLite (`data/vaarthai.db`):
 
 | Store | Contents |
 |---|---|

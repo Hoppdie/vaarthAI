@@ -29,7 +29,7 @@ Rebuilt as a pure-Python PySide6 app after Smart App Control blocked the Tauri s
 
 ## Phase 3 — Data collection ✅ BUILT
 
-Every utterance can become training data — **opt-in** (settings: *Save recordings for training*).
+Every utterance can become training data — **opt-in** (settings: *Save recordings on this PC*).
 
 - [x] SQLite DB (`data/vaarthai.db`) as the metadata store; WAVs on disk as `data/audio/{uuid}.wav`
 - [x] Per-utterance row: id, timestamp, audio path, raw transcript, corrected transcript, edited?, flagged?, confidence, language + top-5 language probabilities, latency_ms, duration_s, model version
@@ -71,6 +71,14 @@ Ground rules for the experiment:
 - **VRAM must fit:** large-v3 int8 + translation model within 8GB, or drop to whisper-medium for cascade mode.
 - **A/B against baseline** on the same held-out utterances (BLEU/chrF + blind preference); ship only if it wins.
 - Known risk: IndicTrans2 expects clean Tamil script; the normalizer step (romanized/code-mixed → clean input) is the hard, unsolved part. The LoRA fine-tune (Phase 4) attacks the same problem with one model and is preferred if gains are comparable.
+
+## Next, in order
+
+1. **Measure Tanglish quality.** About 200 real sentences from at least five speakers, judged blind by a Tamil speaker, compared with other free apps that use the same model. Nothing below should ship as a default without it.
+2. **AMD, Intel and Smart App Control PCs.** An engine on signed components (ONNX Runtime), and a Microsoft Store package.
+3. **Show the Tamil that was heard**, next to the English, when correcting. Whisper writes Tamil down better than it translates it.
+4. **Optional Tamil correction**, local: translate that transcript with a small Tamil model, and keep Whisper's version whenever numbers, names or negations differ.
+5. **Prompt mode**, separate and always previewed before inserting.
 
 ## Later ideas (post-v2, only if daily use demands them)
 
