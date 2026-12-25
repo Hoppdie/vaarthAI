@@ -1,5 +1,9 @@
 # VaarthAI
 
+[![CI](https://github.com/Hoppdie/vaarthAI/actions/workflows/ci.yml/badge.svg)](https://github.com/Hoppdie/vaarthAI/actions/workflows/ci.yml)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+[![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6.svg)](docs/INSTALL.md)
+
 > வார்த்தை · *vaarthai*: "word"
 
 **Free, private voice dictation for Windows, made for people who think in Tamil and type in English.**
@@ -13,7 +17,7 @@ Hold a key, speak **Tamil**, **English** or **Tanglish**, and let go. English te
 - **Speak naturally.** Switch between Tamil and English mid-sentence. The text is always English.
 - **Works in the app you're in.** Browser, chat, email, editor.
 - **Hold or hands-free.** Hold the key to talk, or double-tap to talk without holding.
-- **Prompt mode, for vibe coding.** Describe what you want built and VaarthAI writes a clear prompt for Claude Code, Cursor or ChatGPT, with the technical details it needs. Turn it on from the pill, and it also turns on by itself in coding apps.
+- **Prompt mode, for vibe coding.** Describe what you want built and VaarthAI writes a clear prompt for Claude Code, Cursor or ChatGPT, with the technical details it needs.
 - **Knows some slang, learns yours.** *Semma*, *mokka* and *gethu* are built in. Correct a slang word once and VaarthAI uses it from then on.
 - **Stays out of the way.** A small glass pill that never takes the focus from your app, and a full window for history, dictionary and settings when you want them.
 - **Careful with your words.** If you switch windows before the text is ready, or the cursor is in a password box it can recognise, nothing is typed and you can copy the text instead.
@@ -33,7 +37,7 @@ Setup finds Python (or offers to install it), picks the right version for your g
 | NVIDIA, 4 GB | Whisper medium. Good English, clearly weaker Tamil |
 | None, AMD, Intel, or under 4 GB | Runs on the processor. Fine for a try, too slow for daily use |
 
-Developed on an RTX 5070 laptop with 8 GB; other cards are untested. Reports from other PCs are very welcome.
+Developed on an RTX 5070 laptop with 8 GB; other cards are untested. Reports from other PCs are very welcome. Step-by-step instructions, updating, uninstalling and troubleshooting are in [INSTALL.md](docs/INSTALL.md); the exact rules per card are in [NVIDIA.md](docs/NVIDIA.md).
 
 ## Use it
 
@@ -48,6 +52,8 @@ Developed on an RTX 5070 laptop with 8 GB; other cards are untested. Reports fro
 No Right Ctrl on your keyboard? Pick another key under **⋯, Shortcut**. Shortcuts such as Ctrl+C still work normally: when VaarthAI notices the second key, it stops listening and throws that sound away.
 
 **Read before you send.** Speech recognition makes mistakes, and Tamil to English is hard for today's models. An amber pencil means VaarthAI got stuck on that recording, so check it closely. No amber doesn't mean the text is right.
+
+Chats, email, documents, coding, long dictation, games: [USE-CASES.md](docs/USE-CASES.md) covers each, including where it doesn't work well.
 
 ## Prompt mode
 
@@ -85,7 +91,7 @@ This app listens to a key, uses the microphone, reads the screen behind its pill
 - **Error log:** `%LOCALAPPDATA%\VaarthAI\errors.log` notes what kind of error happened and where in the code, never what you said.
 - **Reports:** you see the details before anything opens in your browser. The link also pre-selects the kind of problem.
 
-**To remove everything:** quit VaarthAI, then delete its folder, `%APPDATA%\VaarthAI`, `%LOCALAPPDATA%\VaarthAI` and the folders starting with `models--openai--whisper` and `models--Qwen` in `%USERPROFILE%\.cache\huggingface\hub`. If you saved a prompt mode key, remove the `VaarthAI/prompt/…` entries in Credential Manager, Windows Credentials. If Setup installed Python for you, remove it in Windows Settings, Apps.
+**To remove everything**, follow [Uninstalling](docs/INSTALL.md#uninstalling): the app folder, `%APPDATA%\VaarthAI`, `%LOCALAPPDATA%\VaarthAI`, the downloaded models, and any prompt mode key in Credential Manager.
 
 ## Known limits
 
@@ -109,11 +115,20 @@ Add them in **Dictionary**, or edit `%APPDATA%\VaarthAI\glossary.json`:
 
 Your words win over the built-in ones, and `""` switches a built-in off.
 
+## Docs
+
+- [Install and run](docs/INSTALL.md): step by step, updating, uninstalling, troubleshooting
+- [NVIDIA graphics cards](docs/NVIDIA.md): which card gets which model, memory use, what's tested
+- [Use cases](docs/USE-CASES.md): chats, email, coding with prompt mode, games, privacy, and where it doesn't work well
+- For developers: [Contributing](CONTRIBUTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Design](docs/UI-DESIGN.md) · [Fine-tuning](docs/FINETUNING.md) · [Roadmap](docs/ROADMAP.md)
+
 ## Help make it better
 
 The most useful thing you can send is **a sentence it got wrong**: what you said, what it typed, and what it should have been. Use **Help, Report a problem** in the app, the [short form](https://docs.google.com/forms/d/e/1FAIpQLSfTUHrvn5YmWldh0CSXsHkBukn7rC5_SRIr0cZhy6AWbKqTPg/viewform) (no account needed), or a GitHub issue. See [CONTRIBUTING](CONTRIBUTING.md).
 
-For developers: [Architecture](docs/ARCHITECTURE.md) · [Design](docs/UI-DESIGN.md) · [Fine-tuning](docs/FINETUNING.md) · [Roadmap](docs/ROADMAP.md)
+## Contact
+
+Questions, ideas, or want to help? Open an [issue](https://github.com/Hoppdie/vaarthAI/issues) or message [Hoppdie](https://github.com/Hoppdie) on GitHub. Other ways to reach the maker are on the [website](https://hoppdie.github.io/vaarthAI/#contact). Tamil or English are both fine. Security problems: please see [SECURITY.md](SECURITY.md) and report them privately.
 
 ## Licence
 

@@ -124,6 +124,13 @@ def spin(seconds=0.05):
         time.sleep(0.002)
 
 
+def until(done, seconds=3.0):
+    """Wait for something to happen, not a fixed time: a cold CI machine is slow at first."""
+    end = time.monotonic() + seconds
+    while not done() and time.monotonic() < end:
+        spin(0.01)
+
+
 def make(**settings):
     typed.clear()
     desk.update(window=1, focus=0, password=False, admin=False, fullscreen=False, away=False)
@@ -165,7 +172,7 @@ def recording(c):
 
 # ---------- hold, tap, hands-free ----------
 c = make()
-hold(c); spin(0.2)
+hold(c); until(lambda: "done" in c.log)
 assert text_in(1) == "hello " and c.log == ["recording", "transcribing", "done"], c.log
 tap(c); spin(0.6)
 assert not recording(c) and c.log[-1] == "idle" and text_in(1) == "hello ", "a lone tap types nothing"

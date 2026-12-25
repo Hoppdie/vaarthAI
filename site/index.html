@@ -4,20 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VaarthAI: speak Tamil, type English</title>
-<meta name="description" content="Free, private voice dictation for Windows. Hold a key, speak Tamil, English or Tanglish, and English text appears in the app you're using. Runs on your own PC.">
+<meta name="description" content="Free, private, open-source voice dictation for Windows. Hold a key, speak Tamil, English or Tanglish, and English text appears in the app you're using. Prompt mode turns what you say into a prompt for AI coding tools. Runs on your own PC.">
 <meta name="theme-color" content="#0e0e12">
 <meta name="color-scheme" content="dark">
 <link rel="canonical" href="https://hoppdie.github.io/vaarthAI/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="VaarthAI">
 <meta property="og:title" content="Speak Tamil. Type English.">
-<meta property="og:description" content="Free, private voice dictation for Windows, made for people who think in Tamil and type in English.">
+<meta property="og:description" content="Free, private, open-source voice dictation for Windows, made for people who think in Tamil and type in English.">
 <meta property="og:url" content="https://hoppdie.github.io/vaarthAI/">
 <meta property="og:image" content="https://hoppdie.github.io/vaarthAI/preview.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="VaarthAI: Speak Tamil. Type English. A small dark pill with a microphone and a live waveform.">
+<meta property="og:image:alt" content="VaarthAI: Speak Tamil. Type English. A small dark pill with a microphone and a live waveform, beside a large Tamil வா above the same waveform.">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Speak Tamil. Type English.">
+<meta name="twitter:description" content="Free, private, open-source voice dictation for Windows, made for people who think in Tamil and type in English.">
+<meta name="twitter:image" content="https://hoppdie.github.io/vaarthAI/preview.png">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <style>
 /* One hue for every shade (285, the app's ink). Red belongs to recording alone. */
@@ -31,7 +34,9 @@
   --mark: oklch(38% .03 var(--h));
   --rec: #ff453a;
   --pad: clamp(1.25rem, 5vw, 5rem);
+  --wide: 74rem;
   --ease: cubic-bezier(.2, .7, .2, 1);
+  --shadow: oklch(8% .035 var(--h));
 }
 * { box-sizing: border-box; }
 html { background: var(--ink); scroll-behavior: smooth; text-size-adjust: 100%; }
@@ -39,34 +44,52 @@ body {
   margin: 0; color: var(--text); overflow-x: clip;
   font: 450 clamp(1.0625rem, .98rem + .3vw, 1.2rem)/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, "Nirmala UI", "Noto Sans Tamil", sans-serif;
 }
-h1, h2, p, ol, dl, dd, blockquote { margin: 0; padding: 0; }
-h1, h2 { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; font-weight: 650; text-wrap: balance; }
+h1, h2, h3, p, ol, dl, dd, blockquote, figure { margin: 0; padding: 0; }
+h1, h2, h3 { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; font-weight: 650; text-wrap: balance; }
 h2 { font-size: clamp(1.9rem, 1.3rem + 2.4vw, 3.1rem); line-height: 1.12; letter-spacing: -.022em; }
 a { color: inherit; text-underline-offset: .2em; text-decoration-thickness: .08em; }
 :focus-visible { outline: 3px solid var(--text); outline-offset: 4px; border-radius: 6px; }
 main, header, footer { padding-inline: var(--pad); }
-section { max-width: 74rem; margin-inline: auto; padding-block: clamp(4rem, 10vw, 8.5rem); }
+section { max-width: var(--wide); margin-inline: auto; padding-block: clamp(4rem, 10vw, 8.5rem); }
 p { max-width: 38rem; text-wrap: pretty; }
 .quiet { color: var(--quiet); }
+.lede { margin-top: 1.25rem; }
 .skip { position: absolute; left: var(--pad); top: -5rem; background: var(--text); color: var(--ink); padding: .5rem 1rem; border-radius: 8px; z-index: 2; }
 .skip:focus { top: 1rem; }
 
 /* ---- first screen ---- */
-.first { min-height: 100svh; display: grid; grid-template-rows: auto 1fr auto; position: relative; isolation: isolate; }
+.first { min-height: 100svh; display: grid; grid-template-rows: auto 1fr auto; position: relative; isolation: isolate; overflow: clip; }
 .first::before { /* an eased glow: many small steps, so no hard band where it starts or ends */
-  content: ""; position: absolute; inset: 0; z-index: -1;
+  content: ""; position: absolute; inset: 0; z-index: -2;
   background: radial-gradient(75% 60% at 72% 74% in oklab,
     oklch(36% .028 var(--h)) 0%, oklch(34.4% .026 var(--h)) 12%, oklch(30.6% .022 var(--h)) 27%,
     oklch(26% .017 var(--h)) 43%, oklch(21.6% .013 var(--h)) 60%, oklch(18.2% .01 var(--h)) 78%, var(--ink) 100%);
 }
-nav { display: flex; flex-wrap: wrap; gap: .5rem 1.75rem; align-items: baseline; padding-block: 1.5rem; max-width: 74rem; margin-inline: auto; width: 100%; font-weight: 550; }
+/* The hero art: a large Tamil வா (from வார்த்தை) above the pill's waveform, drawn for this site
+   in the page's one hue. Decorative: swap vaarthai-art.webp/.jpg to change it. Faded out on
+   every side with an eased mask so it has no edge. */
+.art {
+  position: absolute; z-index: -1; bottom: 0; right: max(0rem, calc((100% - var(--wide)) / 2));
+  width: min(22rem, 78vw); aspect-ratio: 416 / 636; pointer-events: none; opacity: .22;
+  -webkit-mask-image: var(--fade); mask-image: var(--fade);
+  --fade: radial-gradient(closest-side at 50% 46%, #000 30%, rgb(0 0 0 / .94) 41%, rgb(0 0 0 / .78) 52%,
+    rgb(0 0 0 / .57) 63%, rgb(0 0 0 / .35) 73%, rgb(0 0 0 / .16) 83%, rgb(0 0 0 / .03) 93%, transparent 100%);
+  animation: appear 1.4s var(--ease) both;
+}
+.art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+@keyframes appear { from { opacity: 0; } }
+@media (min-width: 58rem) { .art { width: min(31rem, 36vw, 60svh); opacity: .58; } }
+nav { display: flex; flex-wrap: wrap; gap: .5rem 1.75rem; align-items: baseline; padding-block: 1.5rem; max-width: var(--wide); margin-inline: auto; width: 100%; font-weight: 550; }
 nav b { font-weight: 650; margin-right: auto; }
+/* five links don't fit one row on a phone: Contact is one scroll away there */
+@media (max-width: 36rem) { nav .wide-only { display: none; } }
 nav a { text-decoration: none; padding-block: .4rem; }
 nav a:hover { text-decoration: underline; }
-.lead { align-self: center; max-width: 74rem; margin-inline: auto; width: 100%; padding-block: 2rem; }
+.lead { align-self: center; max-width: var(--wide); margin-inline: auto; width: 100%; padding-block: 2rem; }
+.eyebrow { font-weight: 550; color: var(--quiet); margin-bottom: 1rem; }
 h1 { font-size: clamp(2.9rem, 1rem + 8.6vw, 7.6rem); line-height: .98; letter-spacing: -.035em; }
-.lead p { margin-top: clamp(1.25rem, 3vw, 2rem); font-size: 1.12em; }
-.act { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: center; margin-top: 2rem; }
+.lead > p:not(.eyebrow) { margin-top: clamp(1.25rem, 3vw, 2rem); font-size: 1.12em; max-width: 34rem; }
+.act { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; align-items: center; margin-top: 2rem; }
 .button {
   display: inline-block; white-space: nowrap; text-decoration: none; font-weight: 600;
   background: var(--text); color: var(--ink); padding: .8rem 1.5rem; border-radius: 999px;
@@ -76,9 +99,10 @@ h1 { font-size: clamp(2.9rem, 1rem + 8.6vw, 7.6rem); line-height: .98; letter-sp
 .button:hover { transform: translateY(-2px); }
 .button:active { transform: translateY(1px); transition-duration: .08s; }
 .plain { white-space: nowrap; font-weight: 550; }
+.notice { font-weight: 550; }
 
 /* ---- the pill, as in the app ---- */
-.stage { max-width: 74rem; margin-inline: auto; width: 100%; padding-bottom: clamp(2rem, 6svh, 4.5rem); }
+.stage { max-width: var(--wide); margin-inline: auto; width: 100%; padding-bottom: clamp(2rem, 6svh, 4.5rem); }
 .pill { /* fades in as one group, so its layers never show through each other */
   display: inline-flex; align-items: center; gap: .85rem; max-width: 100%;
   padding: .55rem 1.4rem .55rem .6rem; border-radius: 999px; isolation: isolate;
@@ -110,30 +134,47 @@ mark { /* reaches past the words on both sides, on every line */
   box-decoration-break: clone; -webkit-box-decoration-break: clone;
 }
 
-/* ---- two columns of prose ---- */
+/* ---- two columns: every section shares the same two lines ---- */
 .split { display: grid; gap: 2rem clamp(2rem, 7vw, 7rem); }
 @media (min-width: 58rem) { .split { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); } }
 .split > * { min-width: 0; }
 dl { display: grid; gap: 1.6rem; }
 dt { font-weight: 650; }
 dd { color: var(--quiet); max-width: 36rem; }
+dd b { color: var(--text); font-weight: 600; }
 ol { list-style: none; counter-reset: n; display: grid; gap: 1.4rem; }
 ol li { counter-increment: n; padding-left: 2.4rem; position: relative; max-width: 36rem; }
 ol li::before { content: counter(n); position: absolute; left: 0; font-weight: 650; color: var(--quiet); font-variant-numeric: lining-nums; }
 .band { background: var(--raised); margin-inline: calc(-1 * var(--pad)); padding-inline: var(--pad); }
+.band mark { background: var(--lifted); }
 code, kbd { font-family: "Cascadia Code", Consolas, ui-monospace, monospace; font-variant-numeric: slashed-zero; font-feature-settings: "zero" 1; font-weight: 500; overflow-wrap: anywhere; }
 code { font-size: .92em; }
 kbd { background: var(--lifted); padding: .12em .5em .18em; border-radius: .35em; font-size: .88em; white-space: nowrap; box-shadow: 0 .14em 0 oklch(12% .02 var(--h)); }
-.notice { font-weight: 550; }
+
+/* ---- prompt mode ---- */
+.example { display: grid; gap: 1.5rem; align-content: start; }
+.example blockquote { font-size: clamp(1.2rem, 1rem + 1vw, 1.65rem); line-height: 1.45; font-weight: 550; max-width: none; }
+.typed { /* the prompt as it is typed: one paragraph */
+  padding: clamp(1.25rem, 3vw, 2rem); border-radius: 1.1rem;
+  background: linear-gradient(170deg in oklab, var(--lifted) 0%, oklch(28.6% .0137 var(--h)) 14%, oklch(25.8% .013 var(--h)) 36%, oklch(23.6% .0123 var(--h)) 62%, oklch(22.4% .012 var(--h)) 84%, var(--raised) 100%);
+  box-shadow: 0 1.6rem 3rem -1.4rem var(--shadow), 0 .1rem .4rem oklch(8% .035 var(--h) / .45);
+}
+.typed figcaption { font-weight: 600; color: var(--quiet); margin-bottom: .75rem; }
+.typed p { max-width: none; }
+.small { margin-top: 2rem; }
+
+/* ---- the last call ---- */
+.closing { display: grid; gap: 1.5rem; justify-items: start; align-content: start; }
 footer { padding-block: 3rem 4rem; }
-footer > div { max-width: 74rem; margin-inline: auto; display: flex; flex-wrap: wrap; gap: .75rem 2rem; font-weight: 500; }
+footer > div { max-width: var(--wide); margin-inline: auto; display: flex; flex-wrap: wrap; gap: .75rem 2rem; font-weight: 500; }
 footer p { flex-basis: 100%; font-weight: 500; }
 
-@media (max-width: 30rem) { nav { gap: .5rem 1.1rem; font-size: 1rem; } }
+@media (max-width: 30rem) { nav { gap: .5rem 1rem; font-size: 1rem; } nav b { flex-basis: 100%; } }
+@media (max-width: 22.5rem) { nav { gap: .5rem .8rem; font-size: .95rem; } }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  *, *::before { animation: none !important; transition: none !important; }
+  *, *::before { animation: none !important; transition-duration: 0s !important; }
   .wave i { transform: scaleY(.55); } .wave i:nth-child(odd) { transform: scaleY(.85); }
 }
 </style>
@@ -141,19 +182,27 @@ footer p { flex-basis: 100%; font-weight: 500; }
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="first">
+  <picture class="art" aria-hidden="true">
+    <source srcset="vaarthai-art.webp" type="image/webp">
+    <img src="vaarthai-art.jpg" alt="" width="832" height="1272" decoding="async">
+  </picture>
   <nav aria-label="Main">
     <b>VaarthAI</b>
+    <a href="#prompt">Prompts</a>
     <a href="#privacy">Privacy</a>
     <a href="#install">Install</a>
-    <a href="https://github.com/Hoppdie/vaarthAI">Source</a>
+    <a href="#contribute">Contribute</a>
+    <a class="wide-only" href="#contact">Contact</a>
   </nav>
   <div class="lead">
+    <p class="eyebrow">Free and open source, for Windows</p>
     <h1>Speak Tamil.<br>Type English.</h1>
-    <p>Hold a key, talk the way you talk, and let go. English text appears in the app you’re in. Free, for Windows, and your voice never leaves your PC.</p>
+    <p>Hold a key, talk the way you talk, and let go. English text appears in the app you’re in. Your voice never leaves your PC.</p>
     <div class="act">
       <a class="button" href="#install">Get VaarthAI</a>
-      <span class="notice quiet">Needs an NVIDIA graphics card for daily use</span>
+      <a class="plain" href="https://github.com/Hoppdie/vaarthAI">Source on GitHub</a>
     </div>
+    <p class="notice small">Needs an NVIDIA graphics card for daily use.</p>
   </div>
   <div class="stage">
     <div class="pill" role="img" aria-label="The VaarthAI pill while it is recording">
@@ -167,7 +216,7 @@ footer p { flex-basis: 100%; font-weight: 500; }
 <main id="main">
   <section aria-labelledby="mix">
     <h2 id="mix">Nobody speaks only one language.</h2>
-    <p style="margin-top:1.25rem" class="quiet">Start in Tamil, borrow a word from English, finish in slang. VaarthAI writes one clean English sentence.</p>
+    <p class="quiet lede">Start in Tamil, borrow a word from English, finish in slang. VaarthAI writes one clean English sentence.</p>
     <div class="said">
       <blockquote lang="ta-Latn"><p>“Naalaikku office-ku <mark>late-aa varuven</mark>, start without me.”</p><p lang="en">I’ll come to the office late tomorrow, start without me.</p></blockquote>
       <blockquote lang="ta-Latn"><p>“Andha padam <mark>semma</mark>, but second half konjam <mark>mokka</mark>.”</p><p lang="en">That movie was awesome, but the second half was a bit lame.</p></blockquote>
@@ -187,10 +236,44 @@ footer p { flex-basis: 100%; font-weight: 500; }
     </section>
   </div>
 
+  <section class="split" id="prompt" aria-labelledby="vibe">
+    <div>
+      <h2 id="vibe">Say what to build. Get a prompt.</h2>
+      <p class="quiet lede">Prompt mode is for vibe coding. Describe the change the way you’d explain it to a friend, and VaarthAI types a clear prompt for Claude Code, Cursor or ChatGPT, with the technical details it needs.</p>
+      <dl class="small">
+        <div><dt>A switch on the pill</dt><dd>Turn it on when you want it. While you speak, the pill says <b>Prompt</b>, so you know before it happens.</dd></div>
+        <div><dt>On by itself in coding apps</dt><dd>Once a writer is set up: VS Code, Cursor, Windsurf, Claude, ChatGPT, and browser tabs whose title says ChatGPT, Claude, Lovable and a few more. You can change the list.</dd></div>
+        <div><dt>Typed as one paragraph</dt><dd>A new line would send a chat message too early. <b>Copy</b> on the pill gives the version with line breaks.</dd></div>
+      </dl>
+    </div>
+    <div class="example">
+      <blockquote><p>“bro my react app is very slow when the list has like thousand items, scrolling is lagging, fix it but don’t break the filter thing”</p></blockquote>
+      <figure class="typed">
+        <figcaption>The built-in writer typed, in about 5 seconds</figcaption>
+        <p>Goal: Improve the performance of a React app’s list component. Requirements: (1) Optimize the list rendering to handle up to <mark>10,000</mark> items without lag. (2) Ensure smooth scrolling performance. (3) Maintain the filtering functionality. Done when: The list remains responsive and filters work correctly after optimization. Use what the project already uses; ask me if it isn’t clear.</p>
+      </figure>
+      <p class="quiet">It added “10,000”, which nobody said. That is the kind of slip a small model makes, so read the prompt before you send it.</p>
+    </div>
+  </section>
+
+  <div class="band">
+    <section class="split" aria-labelledby="writer">
+      <div>
+        <h2 id="writer">You choose who writes it.</h2>
+        <p class="lede notice">Your voice is never sent anywhere. With an online writer, only the English text of each dictation that becomes a prompt goes to it, and only if you pick one.</p>
+      </div>
+      <dl>
+        <div><dt>Built-in, on this PC</dt><dd>Needs an NVIDIA card and a 3.1 GB download, once. <b>Your words go nowhere.</b> Good for everyday requests.</dd></div>
+        <div><dt>Claude, with your own key</dt><dd>Use your own Anthropic API key, billed to your account. <b>The English text goes to Anthropic.</b> Claude writes clearly better prompts.</dd></div>
+        <div><dt>Another service</dt><dd>Any OpenAI-compatible address: OpenAI, Gemini, OpenRouter, or Ollama on your PC. <b>The English text goes to that address.</b></dd></div>
+      </dl>
+    </section>
+  </div>
+
   <section class="split" id="privacy" aria-labelledby="private">
     <h2 id="private">Your voice stays home.</h2>
     <dl>
-      <div><dt>It works on your PC, not on a server</dt><dd>After setup, VaarthAI doesn’t need the internet. There is no account and nothing to pay.</dd></div>
+      <div><dt>It works on your PC, not on a server</dt><dd>After setup, VaarthAI doesn’t need the internet, unless you choose an online prompt writer. There is no account and nothing to pay.</dd></div>
       <div><dt>Nothing is saved unless you say so</dt><dd>Keeping recordings is off until you turn it on. Until then, your history is gone when you quit. Only the words you teach it stay.</dd></div>
       <div><dt>You can check</dt><dd>Every line is <a href="https://github.com/Hoppdie/vaarthAI">open source</a>, and the README says exactly what the app does with your microphone, keyboard and screen.</dd></div>
     </dl>
@@ -199,24 +282,60 @@ footer p { flex-basis: 100%; font-weight: 500; }
   <div class="band">
     <section class="split" id="install" aria-labelledby="get">
       <div>
-        <h2 id="get">Install it</h2>
-        <p style="margin-top:1.25rem" class="notice">Before you download: this first release is for PCs with an NVIDIA graphics card, ideally with 6 GB of memory or more. Without one it runs, but too slowly to be useful. AMD and Intel support is next.</p>
+        <h2 id="get">Get started</h2>
+        <p class="lede notice">Before you download: this first release is for PCs with an NVIDIA graphics card, ideally with 6 GB of memory or more. Without one it runs, but too slowly to be useful. AMD and Intel support is next.</p>
+        <dl class="small">
+          <div><dt>NVIDIA, 6 GB or more</dt><dd>Whisper large-v3, the best quality.</dd></div>
+          <div><dt>NVIDIA, 4 GB</dt><dd>Whisper medium. Good English, clearly weaker Tamil.</dd></div>
+          <div><dt>No NVIDIA card</dt><dd>Runs on the processor. Fine for a try, too slow for daily use.</dd></div>
+        </dl>
       </div>
       <div>
         <ol>
-          <li><a href="https://github.com/Hoppdie/vaarthAI/archive/refs/heads/main.zip">Download VaarthAI</a> and extract the folder. You need Windows 10 or 11 and about 13 GB of free space while installing.</li>
-          <li>Double-click <code>Setup.cmd</code>. It downloads about 6 GB once, and continues where it stopped if the connection drops.</li>
-          <li>Click into any text box, hold <kbd>Right Ctrl</kbd>, and say something.</li>
+          <li><a href="https://github.com/Hoppdie/vaarthAI/archive/refs/heads/main.zip">Download the ZIP</a> and extract it to a folder with a short path that isn’t in OneDrive. You need 64-bit Windows 10 (version 2004) or 11 and about 13 GB of free space while installing.</li>
+          <li>Double-click <code>Setup.cmd</code>. It finds Python or offers to install it, picks the right version for your graphics card, downloads about 6 GB once, tests the microphone and starts VaarthAI. If the download stops, run it again and it continues. No administrator rights needed.</li>
+          <li>From then on, start it with <code>VaarthAI.cmd</code>. Click into any text box, hold <kbd>Right Ctrl</kbd>, and say something.</li>
         </ol>
-        <p class="quiet" style="margin-top:1.75rem">Some Windows 11 PCs have Smart App Control, which blocks a part VaarthAI needs. It can’t run there yet. Please leave that protection on.</p>
+        <p class="quiet small">Some Windows 11 PCs have Smart App Control, which blocks a part VaarthAI needs. It can’t run there yet. Please leave that protection on.</p>
       </div>
     </section>
   </div>
+
+  <section class="split" id="contribute" aria-labelledby="help">
+    <div class="closing">
+      <h2 id="help">Built in the open. Help make it better.</h2>
+      <p class="quiet">VaarthAI is MIT-licensed and looked after by one person in their spare time. You don’t need to write code to help.</p>
+      <div class="act">
+        <a class="button" href="https://github.com/Hoppdie/vaarthAI/blob/main/CONTRIBUTING.md">How to contribute</a>
+        <a class="plain" href="https://github.com/Hoppdie/vaarthAI/issues">Open an issue</a>
+        <a class="plain" href="#contact">Contact</a>
+      </div>
+    </div>
+    <dl>
+      <div><dt>Send a sentence it got wrong</dt><dd>What you said, what it typed, and what it should have been. The <a href="https://docs.google.com/forms/d/e/1FAIpQLSfTUHrvn5YmWldh0CSXsHkBukn7rC5_SRIr0cZhy6AWbKqTPg/viewform">short form</a> needs no account. The text is enough; please don’t send recordings of private conversations.</dd></div>
+      <div><dt>Teach it slang</dt><dd>The word, its usual spellings, and what it means in plain English, for the built-in glossary.</dd></div>
+      <div><dt>Tell us how it runs on your PC</dt><dd>Graphics card, Windows version, and how long a sentence takes. It has only been tested on an RTX 5070 so far.</dd></div>
+      <div><dt>Write code</dt><dd>Small, focused pull requests get merged fastest. For anything bigger, open an issue first. AMD and Intel support is the next big goal; see the <a href="https://github.com/Hoppdie/vaarthAI/blob/main/docs/ROADMAP.md">roadmap</a>.</dd></div>
+    </dl>
+  </section>
+
+  <section class="split" id="contact" aria-labelledby="talk">
+    <div class="closing">
+      <h2 id="talk">Talk to the maker.</h2>
+      <p class="quiet">Questions, ideas, a sentence it got wrong, or want to help build it? Write in Tamil or English.</p>
+    </div>
+    <dl>
+      <div><dt>Email</dt><dd><a href="mailto:adhiyan2005@gmail.com">adhiyan2005@gmail.com</a></dd></div>
+      <div><dt>GitHub</dt><dd><a href="https://github.com/Hoppdie">github.com/Hoppdie</a>. Bugs and ideas are best as an <a href="https://github.com/Hoppdie/vaarthAI/issues">issue</a>, so others can find the answer.</dd></div>
+      <div><dt>Security problems</dt><dd>Please report them privately: on GitHub, <a href="https://github.com/Hoppdie/vaarthAI/security/advisories/new">Report a vulnerability</a>.</dd></div>
+    </dl>
+  </section>
 </main>
 
 <footer>
   <div>
     <a href="https://github.com/Hoppdie/vaarthAI">Source code</a>
+    <a href="https://github.com/Hoppdie/vaarthAI/blob/main/CONTRIBUTING.md">Contributing</a>
     <a href="https://docs.google.com/forms/d/e/1FAIpQLSfTUHrvn5YmWldh0CSXsHkBukn7rC5_SRIr0cZhy6AWbKqTPg/viewform">Report a problem</a>
     <a href="https://github.com/Hoppdie/vaarthAI/blob/main/LICENSE">MIT licence</a>
     <p class="quiet"><span lang="ta">வார்த்தை</span>, vaarthai: Tamil for “word”. Built on OpenAI’s Whisper. An independent project.</p>
