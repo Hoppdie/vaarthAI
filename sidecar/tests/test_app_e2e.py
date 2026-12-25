@@ -176,6 +176,22 @@ text, _, _ = dictate((np.random.default_rng(0).standard_normal(SR * 3) * 0.01).a
 assert not text.strip(), f"typed {text!r} for plain noise"
 print("PASS noise types nothing")
 
+from vaarthai_sidecar.promptgen import local_ready
+
+if local_ready() and ctl.engine.device == "cuda":
+    ctl.cfg.prompt_always = True  # the built-in writer: offline, like everything else here
+    asked = "Add a dark mode switch to the settings page, and remember the choice after a restart."
+    text, took, _ = dictate(speak(asked))
+    print(f"  prompt ({took:.1f}s): {text!r}")
+    assert "\n" not in text and "dark" in words(text) and len(words(text)) > len(words(asked)), text
+    assert took < 30, f"{took:.0f}s for a prompt"
+    entry = ctl.last_entry
+    assert entry.spoken and "\n" in entry.text, "the copy keeps its line breaks"
+    ctl.cfg.prompt_always = False
+    print("PASS prompt mode, built-in writer")
+else:
+    print("SKIP prompt mode: the built-in writer isn't downloaded, or there is no NVIDIA card")
+
 assert not errors, errors
 assert not dialled, f"tried to reach {dialled}"
 print("PASS no network connection attempted")

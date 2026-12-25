@@ -21,16 +21,20 @@ vaarthai_app/                     (PySide6 / Qt, one process)
   uia.py          asks Windows whether the focused box is a password box
   glossary.py     built-in slang + the user's words, applied before typing
   english.py      everyday words a correction must never turn into a rule
+  prompt_mode.py  when a dictation becomes a prompt, and which writer makes it
+  keystore.py     prompt mode's API keys, in Windows Credential Manager
   history.py      this session's dictations, in memory only
   diagnostics.py  scrubbed details for "Report a problem"
-  widget.py       the pill; panel.py its settings panel
+  widget.py       the pill; panel.py its settings panel, pill_shortcut.py its shortcut chip
   glass.py        the material; controls.py, indicators.py painted controls
   motion.py       one easing clock for every animation
-  window/         the full window; bridge.py is its only link to the controller
+  window/         the full window; bridge.py is its only link to the controller,
+                  prompt_link.py the one for prompt mode's card
   fullscreen.py   fullscreen apps and a locked PC
   settings.py     settings.json, where recordings go
 vaarthai_sidecar/
   engine.py       Whisper on torch + transformers
+  promptgen.py    prompt mode's writers: built-in (Qwen2.5 1.5B), Claude, OpenAI-compatible
   record.py       microphone, 16 kHz mono
   datastore.py    SQLite + WAV, opt-in
   export.py, cli.py
@@ -58,6 +62,11 @@ what the pill shows is decided in `Controller._on_finished`, on the Qt thread.
 5. The text is typed only if the window is still the one the user was in when
    they finished, dictation isn't paused, and the focus isn't in a password box.
    Otherwise `undelivered` carries it to the UI with the reason.
+   In prompt mode (decided for that same window) the text first goes to the
+   writer; the prompt is typed as one paragraph, and if the writer fails, the
+   words are typed as said, with the reason on the pill. The built-in writer
+   lives in normal memory and visits the graphics card only while it writes,
+   since it and Whisper don't both fit on an 8 GB card with room to work.
 
 ## Key decisions
 

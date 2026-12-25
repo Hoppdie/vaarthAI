@@ -19,6 +19,7 @@ from .diagnostics import STAGES, ErrorInfo, error_info, private_words
 from .glossary import Glossary
 from .history import Entry, SessionHistory
 from .library import Library
+from .prompt_mode import PromptMode
 from .settings import Settings
 
 SAMPLE_RATE = 16_000
@@ -39,6 +40,7 @@ class Utterance:
     focus: int               # and the control in it
     epoch: int               # changes when the user deletes all saved recordings
     withhold: str = ""       # show the text but don't type it, for this inject.NotTyped reason
+    prompt: bool = False     # make a prompt of it, decided for the window it goes to
     id: str = field(default_factory=lambda: str(uuid.uuid4()))
     # filled in by the worker
     text: str = ""
@@ -48,6 +50,8 @@ class Utterance:
     failed: str = ""         # transcription itself failed
     incomplete: bool = False  # part of the recording could not be transcribed
     unsaved: str = ""        # saving was on but failed
+    spoken: str = ""         # prompt mode: what was said, when text is the prompt made of it
+    unprompted: str = ""     # prompt mode was wanted, but this is why the words were typed as said
 
 
 class Controller(QObject, Library):
@@ -64,12 +68,14 @@ class Controller(QObject, Library):
     dictated = Signal(object)              # history.Entry, once per utterance that produced text
     history_changed = Signal()             # session list or saved recordings changed
     logging_changed = Signal(bool)         # what saving really is after a switch, not what was asked
+    prompt_here = Signal(bool)             # recording started; will it become a prompt?
 
     # internal: marshal other threads' callbacks onto the Qt main thread
     _hotkey_signal = Signal(bool, float)
     _chord_signal = Signal()
     _finished = Signal(object)
     _loaded = Signal()
+    _writing = Signal()
     hotkey_captured = Signal(str)  # emitted (thread-safe) when rebind capture fires
     hotkey_refused = Signal(str)   # emitted (thread-safe) for a key that can't be the shortcut
     hotkey_failed = Signal(str)    # emitted (thread-safe) if the hotkey can't register
@@ -92,6 +98,7 @@ class Controller(QObject, Library):
         self.glossary = Glossary()
         self._glossary_told = ""          # the glossary.json mistake already reported
         self.session = SessionHistory()
+        self.prompts = PromptMode(cfg)
         self.last_entry: Entry | None = None
         self.hook = None                  # KeyboardHook, to check the physical key
         # Utterances finish in the order they were spoken: one lock covers
@@ -122,6 +129,7 @@ class Controller(QObject, Library):
         self._chord_signal.connect(self._on_chord_main)
         self._finished.connect(self._on_finished)
         self._loaded.connect(self._on_loaded)
+        self._writing.connect(self._on_writing)
 
     def _note_error(self, stage: str, exc: BaseException) -> None:
         """Remember what went wrong for "Report a problem", scrubbed at once."""
@@ -270,6 +278,17 @@ class Controller(QObject, Library):
             return
         self._level_timer.start()
         self.state_changed.emit("recording")
+        prompt = self._wants_prompt(inject.foreground_window())
+        self.prompt_here.emit(prompt)
+        if prompt:  # load the writer while they talk; plain dictation never waits for it
+            threading.Thread(target=self.prompts.preload, daemon=True, name="prompt-preload").start()
+
+    def _wants_prompt(self, window: int) -> bool:
+        try:
+            return self.prompts.wanted(window)
+        except Exception as e:  # a lookup must never stop dictation
+            self._note_error("prompt", e)
+            return False
 
     def _resting_state(self) -> str:
         return "transcribing" if self._pending else "idle"
@@ -310,7 +329,8 @@ class Controller(QObject, Library):
         if not self._recording_active():
             return
         window, focus = inject.foreground_window(), inject.focused_control()
-        u = Utterance(self.recorder.stop(), self._recording_store, window, focus, self._epoch, withhold)
+        u = Utterance(self.recorder.stop(), self._recording_store, window, focus, self._epoch, withhold,
+                      self._wants_prompt(window))
         if len(u.audio) < SAMPLE_RATE * MIN_AUDIO_S:
             self.state_changed.emit(self._resting_state())
             return
@@ -350,14 +370,26 @@ class Controller(QObject, Library):
                 self._note_error("store", e)
                 u.unsaved = str(e) or type(e).__name__
         u.audio = None
+        if u.prompt:
+            self._writing.emit()
+            u.spoken, u.text, u.unprompted = self.prompts.make(u.text, lambda e: self._note_error("prompt", e))
         self._type(u)
+
+    def _on_writing(self) -> None:
+        if not self._recording_active():  # a new recording's UI wins
+            self.state_changed.emit("writing")
 
     def _type(self, u: Utterance) -> None:
         allowed = lambda: not (self.effective_paused() or self._away)
         try:
             if u.withhold or not allowed():
                 raise inject.NotTyped(u.withhold or "stopped")
-            inject.type_text(u.text + " ", target=u.target, focus=u.focus, allowed=allowed)
+            text = u.text
+            if u.spoken:  # a prompt: one paragraph, as a line break would press Enter and send it
+                from vaarthai_sidecar.promptgen import flatten
+
+                text = flatten(u.text)
+            inject.type_text(text + " ", target=u.target, focus=u.focus, allowed=allowed)
         except inject.NotTyped as e:
             u.problem = e.reason
             if not u.withhold and e.reason in ("admin", "nowhere"):
@@ -371,7 +403,7 @@ class Controller(QObject, Library):
     def _on_finished(self, u: Utterance) -> None:
         self._pending -= 1
         if u.text:
-            self.last_entry = Entry(u.id, u.text, confidence=u.confidence, saved=u.saved)
+            self.last_entry = Entry(u.id, u.text, confidence=u.confidence, saved=u.saved, spoken=u.spoken)
             self.session.add(self.last_entry)
             self.dictated.emit(self.last_entry)
             self.history_changed.emit()
@@ -389,6 +421,10 @@ class Controller(QObject, Library):
                 self.state_changed.emit("transcribing" if self._pending else "error")
         elif u.incomplete:
             self.error.emit("part of the recording failed")
+            if not busy:
+                self.state_changed.emit("transcribing" if self._pending else "error")
+        elif u.unprompted:
+            self.error.emit(f"no prompt, typed as you said it: {u.unprompted}")
             if not busy:
                 self.state_changed.emit("transcribing" if self._pending else "error")
         elif not busy:

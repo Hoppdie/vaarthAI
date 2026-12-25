@@ -157,7 +157,8 @@ class _Mark(QWidget):
 
 class Sidebar(QFrame):
     _STATES = {"loading": ("Loading…", TEXT_3), "recording": ("Recording", LIVE),
-               "transcribing": ("Writing…", TEXT), "error": ("Needs attention", DANGER)}
+               "transcribing": ("Writing…", TEXT),
+               "writing": ("Writing a prompt…", TEXT), "error": ("Needs attention", DANGER)}
 
     def __init__(self, parent=None):
         super().__init__(parent)

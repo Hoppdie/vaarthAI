@@ -4,8 +4,8 @@ import math
 import time
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QGradient, QLinearGradient, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QWidget
+from PySide6.QtGui import QColor, QFont, QGradient, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import QLabel, QWidget
 
 from .controls import TEXT_HI, TEXT_MID, TEXT_LOW, HAIRLINE, FILL, REC, OK, WARN, white
 from .motion import BLEND, FADE_IN, FADE_OUT, Eased, EasedColor, animations_enabled, clock, lerp, mix, ramp
@@ -44,12 +44,13 @@ class Badge(QWidget):
         self.state = state
         self._red.to(1.0 if state == "recording" else 0.0, BLEND)
         self._pulse.to(1.0 if state == "loading" else 0.0, BLEND, self._sync)
-        self._arc.to(1.0 if state == "transcribing" else 0.0, BLEND, self._sync)
+        self._arc.to(1.0 if state in ("transcribing", "writing") else 0.0, BLEND, self._sync)
         self._glyph.to({
             "recording": QColor(255, 255, 255),
             "done": OK,
             "error": WARN,
             "transcribing": TEXT_HI,
+            "writing": TEXT_HI,
         }.get(state, TEXT_MID))
         self._sync()
 
@@ -195,3 +196,20 @@ class Waveform(QWidget):
                 h = lerp(self.DOT, h, on)
                 p.setOpacity(on)
                 p.drawRoundedRect(QRectF(x0 + i * (self.BAR + self.GAP), cy - h / 2, self.BAR, h), 1.5, 1.5)
+
+
+class ModeTag(QLabel):
+    """Small "Prompt" label on the pill while a dictation will become a prompt."""
+
+    def __init__(self, parent=None):
+        super().__init__("Prompt", parent)
+        from .glass import FONT_FAMILY
+
+        self.setFont(QFont(FONT_FAMILY, 8, QFont.DemiBold))
+        self.setStyleSheet("QLabel { color: rgba(255,255,255,0.95); background: rgba(255,255,255,0.16);"
+                           " border-radius: 8px; padding: 1px 7px; }")
+        self.setFixedHeight(18)
+        self.setAlignment(Qt.AlignCenter)
+        self.setAccessibleName("This dictation becomes a prompt")
+        self.setToolTip("Prompt mode: what you say becomes a prompt for an AI coding tool")
+        self.hide()

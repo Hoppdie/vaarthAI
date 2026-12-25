@@ -4,7 +4,7 @@
 
 **Free, private voice dictation for Windows, made for people who think in Tamil and type in English.**
 
-Hold a key, speak **Tamil**, **English** or **Tanglish**, and let go. English text appears in the app you're using. Your speech is turned into text on your own PC, by [Whisper](https://github.com/openai/whisper). There is no account, no subscription and no cloud.
+Hold a key, speak **Tamil**, **English** or **Tanglish**, and let go. English text appears in the app you're using. Your speech is turned into text on your own PC, by [Whisper](https://github.com/openai/whisper). There is no account and no subscription, and nothing goes online unless you choose to.
 
 > **For PCs with an NVIDIA graphics card.** VaarthAI runs without one, but far too slowly for daily use. AMD and Intel support is the next big goal.
 
@@ -13,6 +13,7 @@ Hold a key, speak **Tamil**, **English** or **Tanglish**, and let go. English te
 - **Speak naturally.** Switch between Tamil and English mid-sentence. The text is always English.
 - **Works in the app you're in.** Browser, chat, email, editor.
 - **Hold or hands-free.** Hold the key to talk, or double-tap to talk without holding.
+- **Prompt mode, for vibe coding.** Describe what you want built and VaarthAI writes a clear prompt for Claude Code, Cursor or ChatGPT, with the technical details it needs. Turn it on from the pill, and it also turns on by itself in coding apps.
 - **Knows some slang, learns yours.** *Semma*, *mokka* and *gethu* are built in. Correct a slang word once and VaarthAI uses it from then on.
 - **Stays out of the way.** A small glass pill that never takes the focus from your app, and a full window for history, dictionary and settings when you want them.
 - **Careful with your words.** If you switch windows before the text is ready, or the cursor is in a password box it can recognise, nothing is typed and you can copy the text instead.
@@ -48,12 +49,35 @@ No Right Ctrl on your keyboard? Pick another key under **⋯, Shortcut**. Shortc
 
 **Read before you send.** Speech recognition makes mistakes, and Tamil to English is hard for today's models. An amber pencil means VaarthAI got stuck on that recording, so check it closely. No amber doesn't mean the text is right.
 
+## Prompt mode
+
+You say: *"bro my react app is very slow when the list has like thousand items, scrolling is lagging, fix it but don't break the filter thing"*
+
+The built-in writer typed, in about 5 seconds:
+
+> Goal: Improve the performance of a React app's list component. Requirements: (1) Optimize the list rendering to handle up to 10,000 items without lag. (2) Ensure smooth scrolling performance. (3) Maintain the filtering functionality. Done when: The list remains responsive and filters work correctly after optimization. Use what the project already uses; ask me if it isn't clear.
+
+It added "10,000", which nobody said. That is the kind of slip a small model makes, so read the prompt before you send it.
+
+Prompts are typed as one paragraph, because a new line would send a chat message. **Copy** on the pill gives the version with line breaks. Set it up in **Settings, Prompt mode**:
+
+| Writer | What you need | Where your words go |
+|---|---|---|
+| Built-in | NVIDIA card, a 3.1 GB download, once | Nowhere. It runs on your PC |
+| Claude | Your own [Anthropic API key](https://console.anthropic.com) | The English text goes to Anthropic |
+| Another service | An OpenAI-compatible address: OpenAI, Gemini, OpenRouter, or Ollama on your PC | The English text goes to that address |
+
+The built-in writer is small: good for everyday requests, and Claude writes clearly better prompts.
+
+In the apps listed in Settings (VS Code, Cursor, Windsurf, Claude, ChatGPT, and browser tabs whose title says ChatGPT, Claude, Lovable and a few more), prompt mode turns on by itself once a writer is set up. The pill shows **Prompt** while you speak, so you know before it happens.
+
 ## Privacy
 
 This app listens to a key, uses the microphone, reads the screen behind its pill and types into other programs. You should know exactly what each of those means.
 
-- **Your voice and text are never uploaded.** They are processed on your PC.
-- **Internet:** Setup downloads the software and the speech model. After that VaarthAI works offline and doesn't contact anyone.
+- **Your voice is never uploaded.** It is turned into text on your PC. The text stays there too, unless you choose Claude or another online service for prompt mode.
+- **Internet:** Setup downloads the software and the speech model. After that VaarthAI works offline and doesn't contact anyone, unless you download the built-in prompt writer or choose an online one.
+- **Prompt mode:** with Claude or another service, the English text of each dictation that becomes a prompt is sent to that service, never the audio, and nothing else is. Your key is kept in Windows Credential Manager, not in a file.
 - **Recordings are off** until you turn on *Save recordings on this PC*. Then the audio, its text, the time, the detected language, a few technical scores and your corrections are kept in `%LOCALAPPDATA%\VaarthAI\data`, and you can delete them in **History**. Until then, history is kept in memory and gone when you quit. Words you teach it stay in your dictionary either way.
 - **Microphone:** open only while you hold the key or talk hands-free. It closes when you lock the PC, and after 10 minutes.
 - **Keyboard:** Windows tells VaarthAI about every key press, in every app (this is called Raw Input). It uses them only to spot its shortcut. None are stored or sent, and it can't block or change your typing.
@@ -61,7 +85,7 @@ This app listens to a key, uses the microphone, reads the screen behind its pill
 - **Error log:** `%LOCALAPPDATA%\VaarthAI\errors.log` notes what kind of error happened and where in the code, never what you said.
 - **Reports:** you see the details before anything opens in your browser. The link also pre-selects the kind of problem.
 
-**To remove everything:** quit VaarthAI, then delete its folder, `%APPDATA%\VaarthAI`, `%LOCALAPPDATA%\VaarthAI` and the folders starting with `models--openai--whisper` in `%USERPROFILE%\.cache\huggingface\hub`. If Setup installed Python for you, remove it in Windows Settings, Apps.
+**To remove everything:** quit VaarthAI, then delete its folder, `%APPDATA%\VaarthAI`, `%LOCALAPPDATA%\VaarthAI` and the folders starting with `models--openai--whisper` and `models--Qwen` in `%USERPROFILE%\.cache\huggingface\hub`. If you saved a prompt mode key, remove the `VaarthAI/prompt/…` entries in Credential Manager, Windows Credentials. If Setup installed Python for you, remove it in Windows Settings, Apps.
 
 ## Known limits
 

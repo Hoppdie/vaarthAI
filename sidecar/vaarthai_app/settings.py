@@ -6,6 +6,10 @@ import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+# prompt mode turns on by itself in these: program file names, and words in a window's title
+PROMPT_APPS = ("code.exe, cursor.exe, windsurf.exe, zed.exe, kiro.exe, trae.exe, claude.exe, chatgpt.exe, "
+               "ChatGPT, Claude, Lovable, bolt.new, Replit, Gemini")
+
 DEFAULTS = {
     "hotkey": "ControlRight",
     "auto_pause_fullscreen": True,
@@ -23,6 +27,13 @@ DEFAULTS = {
     "setup_done": False,     # the full window's Get started list was dismissed
     "show_in_recordings": False,  # pill visible in screenshots, without the frosted glass
     "window_place": "",      # full window's saveGeometry(), base64
+    # prompt mode: what you say becomes a prompt for an AI coding tool
+    "prompt_always": False,  # the switch on the pill
+    "prompt_in_apps": True,  # by itself in PROMPT_APPS, once a writer is set up
+    "prompt_apps": PROMPT_APPS,
+    "prompt_writer": "local",  # local | claude | other; keys are in Windows Credential Manager
+    "prompt_other_url": "",  # an OpenAI-compatible address, e.g. https://api.openai.com/v1
+    "prompt_other_model": "",
 }
 
 
@@ -31,9 +42,13 @@ RANGES = {"tap_threshold_ms": (0, 2000), "double_tap_ms": (0, 2000),
           "pill_x": (-100_000, 100_000), "pill_y": (-100_000, 100_000)}
 
 
+CHOICES = {"prompt_writer": ("local", "claude", "other")}
+
+
 def _usable(key: str, value) -> bool:
     low, high = RANGES.get(key, (0, 0))
-    return type(value) is type(DEFAULTS[key]) and (key not in RANGES or low <= value <= high)
+    return (type(value) is type(DEFAULTS[key]) and (key not in RANGES or low <= value <= high)
+            and (key not in CHOICES or value in CHOICES[key]))
 
 
 def data_dir() -> Path:
@@ -79,6 +94,12 @@ class Settings:
     setup_done: bool = DEFAULTS["setup_done"]
     show_in_recordings: bool = DEFAULTS["show_in_recordings"]
     window_place: str = DEFAULTS["window_place"]
+    prompt_always: bool = DEFAULTS["prompt_always"]
+    prompt_in_apps: bool = DEFAULTS["prompt_in_apps"]
+    prompt_apps: str = DEFAULTS["prompt_apps"]
+    prompt_writer: str = DEFAULTS["prompt_writer"]
+    prompt_other_url: str = DEFAULTS["prompt_other_url"]
+    prompt_other_model: str = DEFAULTS["prompt_other_model"]
 
     @staticmethod
     def path() -> Path:

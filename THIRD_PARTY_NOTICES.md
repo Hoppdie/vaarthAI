@@ -17,6 +17,7 @@ VaarthAI's windows are drawn with **Qt for Python (PySide6)** and **Qt**, © The
 | Component | Copyright | Licence |
 |---|---|---|
 | Whisper large-v3 and medium (weights) | OpenAI | MIT in OpenAI's repository; the Hugging Face pages these files come from say Apache-2.0 |
+| Qwen2.5-1.5B-Instruct (prompt mode's built-in writer, downloaded only if you ask) | Alibaba Cloud, Qwen team | Apache-2.0 |
 
 ## Python packages used directly
 
@@ -26,12 +27,14 @@ VaarthAI's windows are drawn with **Qt for Python (PySide6)** and **Qt**, © The
 | Transformers, Accelerate, Safetensors, Tokenizers, huggingface_hub (Hugging Face) | Apache-2.0 |
 | NumPy | BSD-3-Clause, with parts under 0BSD, MIT, Zlib and CC0-1.0 |
 | sounddevice | MIT. Includes PortAudio, under PortAudio's MIT-style licence |
+| anthropic (Claude SDK, for prompt mode) | MIT |
+| pydantic, pydantic-core, jiter, httpx2 | MIT, BSD-3-Clause |
 
 These bring in further packages under MIT, BSD, Apache-2.0, MPL-2.0 (certifi, tqdm) and similar licences.
 
 ## Names
 
-VaarthAI is an independent project. It is not affiliated with or endorsed by OpenAI, The Qt Company, NVIDIA, Hugging Face, Microsoft or Apple.
+VaarthAI is an independent project. It is not affiliated with or endorsed by OpenAI, Anthropic, Alibaba Cloud, The Qt Company, NVIDIA, Hugging Face, Microsoft or Apple.
 
 <!--
 For the maintainer, before shipping an installer or Store package that CONTAINS these files:

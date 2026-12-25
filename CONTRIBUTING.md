@@ -20,6 +20,7 @@ cd sidecar
 .venv\Scripts\python.exe tests\test_motion.py     :: animation, no GPU
 .venv\Scripts\python.exe tests\test_engine.py     :: loops, silence, offline start
 .venv\Scripts\python.exe tests\test_setup.py      :: downloads, repair, graphics cards
+.venv\Scripts\python.exe tests\test_prompt.py     :: prompt mode, its writers and keys, no GPU
 .venv\Scripts\python.exe tests\test_window.py     :: full window, no GPU
 .venv\Scripts\python.exe tests\test_app_e2e.py    :: whole app; needs the model and an NVIDIA GPU
 ```
@@ -28,7 +29,7 @@ All but the last run on every pull request. If you changed the engine or the con
 
 ## Rules that don't bend
 
-1. **Speech stays on the PC.** No audio or text is sent anywhere, and saving recordings stays off until the user turns it on.
+1. **Speech stays on the PC.** No audio is ever sent anywhere. Text goes out only in prompt mode, to the online writer the user chose. Saving recordings stays off until the user turns it on.
 2. **Output is always English.** Whisper is called with `task=translate`.
 3. **Be careful with new packages that contain compiled code.** Windows Smart App Control can block unsigned DLLs. Say in the pull request which files are compiled and whether they are signed.
 4. **Never tell users to switch off a Windows protection** to make VaarthAI work, in code, docs or replies to issues.
