@@ -15,9 +15,10 @@ from .controls import REC, TEXT_HI, TEXT_MID, WARN, FadeLabel, IconButton
 from .glass import (FONT_FAMILY, RADIUS_SURFACE, SHADOW_BLUR, SHADOW_OFFSET_Y, GlassFrame, GlassHost,
                     paint_glass, paint_shadow)
 from .history import is_doubtful
-from .indicators import Badge, Waveform
+from .indicators import Badge, ModeTag, Waveform
 from .motion import PANEL_CLOSE, PANEL_OPEN, Eased, lerp, ramp
 from .panel import SettingsPanel
+from .pill_shortcut import ShortcutMixin
 
 PILL_W, PILL_H = 340, 48
 MARGIN = SHADOW_BLUR                       # room for the shadow around the surfaces
@@ -43,13 +44,14 @@ class _Stage(QWidget):
         self._wave.setGeometry(0, (self.height() - h) // 2, self.width(), h)
 
 
-class GlassWindow(GlassHost):
+class GlassWindow(ShortcutMixin, GlassHost):
     flag_clicked = Signal()
     pause_toggled = Signal()
     bind_requested = Signal()
     bind_cancelled = Signal()
     autopause_toggled = Signal(bool)
     logging_toggled = Signal(bool)
+    prompt_toggled = Signal(bool)
     moved = Signal(int, int)  # pill's new top-left after the user drags it
     quit_requested = Signal()
     edit_requested = Signal()
@@ -104,6 +106,9 @@ class GlassWindow(GlassHost):
 
         self.badge = Badge()
         pl.addWidget(self.badge)
+
+        self.mode_tag = ModeTag()  # says so before the words go to the prompt writer, not after
+        pl.addWidget(self.mode_tag, 0, Qt.AlignVCenter)
 
         self.wave = Waveform()
         stage = _Stage(self.wave)
@@ -161,6 +166,8 @@ class GlassWindow(GlassHost):
         self.panel = SettingsPanel(PILL_W, self._hotkey_label)
         self.keychip, self.pause_btn = self.panel.keychip, self.panel.pause_btn
         self.autopause, self.logging = self.panel.autopause, self.panel.logging
+        self.prompt = self.panel.prompt
+        self.prompt.toggled.connect(self.prompt_toggled.emit)
         self.quit_btn = self.panel.quit_btn
         self.keychip.clicked.connect(self._on_bind_clicked)
         self.autopause.toggled.connect(self.autopause_toggled.emit)
@@ -358,30 +365,6 @@ class GlassWindow(GlassHost):
 
     # ----- state API (wired to Controller signals) -----
 
-    def set_hotkey_label(self, label: str):
-        self._hotkey_label = label
-        self.panel.set_hotkey(label)
-        self._bind_wait.stop()
-        self.keychip.setText(label)
-        self.keychip.set_listening(False)
-        if self.state == "idle":
-            self._idle_text()
-
-    def _idle_text(self):
-        if self._hotkey_error:
-            text = "Shortcut isn’t working. Restart VaarthAI"
-        elif self.paused:
-            text = "Dictation paused"
-        else:
-            text = f"Hold {self._hotkey_label} to talk"
-        self.label.setText(text)
-
-    def set_hotkey_error(self, message: str):
-        self._hotkey_error = message
-        self.label.setToolTip(message)
-        if self.state in ("idle", "loading"):
-            self._idle_text()
-
     def set_state(self, state: str):
         self.state = state
         if state not in ("done", "error"):
@@ -411,6 +394,11 @@ class GlassWindow(GlassHost):
         elif state == "transcribing":
             self.label.setText("Writing in English…")
             self.label.set_color(TEXT_MID)
+        elif state == "writing":
+            self.label.setText("Writing your prompt…")
+            self.label.set_color(TEXT_MID)
+        if state in ("idle", "loading"):
+            self.mode_tag.hide()
         self.pill.glow = QColor(REC.red(), REC.green(), REC.blue(), 140 if recording else 0)
 
     def show_result(self, text: str, confidence: float):
@@ -425,6 +413,15 @@ class GlassWindow(GlassHost):
             # low confidence: light the pen amber so the fix is one obvious click
             self._set_nudge(doubtful)
         self._linger.start(4000 if doubtful else 1600)
+
+    def offer_copy(self, ms: int = 8000):
+        self.copy_btn.setToolTip("Copy the prompt with its line breaks")
+        self.copy_btn.reveal(True)
+        self._linger.start(ms)
+
+    def set_prompt_here(self, on: bool):
+        """A recording started: show whether it will become a prompt."""
+        self.mode_tag.setVisible(on)
 
     def _set_nudge(self, on: bool):
         self.edit_btn.active = on
@@ -453,6 +450,7 @@ class GlassWindow(GlassHost):
         """The words exist but were not typed: say why, and offer them."""
         self.last_text = text
         self.show_error(message, advice)
+        self.copy_btn.setToolTip("Copy text")
         self.copy_btn.reveal(True)
         self._linger.start(20_000)
 
@@ -500,18 +498,3 @@ class GlassWindow(GlassHost):
     def _on_flag(self):
         self.flag_btn.active = True
         self.flag_clicked.emit()
-
-    def _disarm(self):
-        self.keychip.setText(self._hotkey_label)     # text first: the new colour is for the new text
-        self.keychip.set_listening(False)
-        self._bind_wait.stop()
-        self.bind_cancelled.emit()
-
-    def _on_bind_clicked(self):
-        if self.keychip.listening:
-            self._disarm()
-        else:
-            self.keychip.setText("Press a key…")
-            self._bind_wait.start()
-            self.keychip.set_listening(True)
-            self.bind_requested.emit()

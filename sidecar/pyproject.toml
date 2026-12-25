@@ -17,6 +17,9 @@ dependencies = [
     "sounddevice>=0.5",
     "numpy>=1.26",
     "PySide6-Essentials>=6.7",
+    # prompt mode with Claude; imported only when someone picks it, as its
+    # pydantic-core and jiter are compiled and could be refused by Smart App Control
+    "anthropic>=2.25",
 ]
 
 [project.urls]

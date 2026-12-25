@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from .buttons import Button, KeyCapture, Toggle, ToolButton
 from .parts import Card, Choice, Columns, Page, Row
+from .prompt_card import PromptCard
 
 DEFAULT_MIC = ""  # setting value for "whatever Windows uses"
 
@@ -59,6 +60,9 @@ class SettingsPage(Page):
         self.mic_note.name.hide()
         mic.body.addWidget(self.mic_note)
         cards.left.addWidget(mic)
+
+        self.prompt = PromptCard()  # wired up by prompt_link.py
+        cards.left.addWidget(self.prompt)
 
         data = Card("Recordings and privacy")
         self.saving = Toggle("Save recordings on this PC", False)

@@ -13,6 +13,7 @@ from ..glossary import BUILTIN, path as glossary_path
 from ..settings import data_dir
 from .facts import gather
 from .links import FORM_ENTRIES, FORM_URL, REPO, can_report
+from .prompt_link import PromptLink
 
 
 class Bridge(QObject):
@@ -72,12 +73,14 @@ class Bridge(QObject):
         self._push_microphones(*ctl.microphones())
         self.push_words()
         self.push_details()
+        self.prompt = PromptLink(full, pill, ctl, cfg)
         full.installEventFilter(self)
 
     def eventFilter(self, _source, e):
         if e.type() == QEvent.WindowActivate:  # glossary.json or the data folder may have changed meanwhile
             self.push_words()
             self.push_history()
+            self.prompt.push()  # a key added with the window closed, or the model downloaded by Setup
         return False
 
     # ---------- controller to window ----------

@@ -26,6 +26,7 @@ class Entry:
     confidence: float | None = None   # 0..1, None if unknown
     saved: bool = False               # audio and text are also in the data folder
     fixed: bool = False               # the user corrected this one
+    spoken: str = ""                  # prompt mode: what was said; text is the prompt
 
 
 class SessionHistory:

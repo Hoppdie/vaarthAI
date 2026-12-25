@@ -77,6 +77,8 @@ class StatusPill(GlassFrame):
             return "Recording", f"Let go of {self.key} to stop."
         if self.state == "transcribing":
             return "Writing in English…", "Your voice stays on this PC."
+        if self.state == "writing":
+            return "Writing your prompt…", "Turning what you said into a prompt for your AI tool. Only the text is used."
         if self.key_dead:
             return "Shortcut isn’t working", "Restart VaarthAI to turn the shortcut back on."
         if self.paused:
@@ -294,7 +296,7 @@ class HomePage(Page):
 
     def set_state(self, state: str) -> None:
         self.status.state = state
-        if state in ("loading", "recording", "transcribing"):
+        if state in ("loading", "recording", "transcribing", "writing"):
             self.status.problem = None
             self.status.heard_nothing = False
         self.status.refresh()

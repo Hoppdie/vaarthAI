@@ -27,6 +27,9 @@ class SettingsPanel(GlassFrame):
         self._row("Dictation", self.pause_btn)
         self.autopause = Switch(True)
         self._row("Pause in full-screen apps", self.autopause)
+        self.prompt = Switch(False)
+        self._row("Prompt mode", self.prompt,
+                  "Turns what you say into a clear prompt for an AI coding tool. Also on by itself in coding apps.")
         self.logging = Switch(False)
         # consent: said where the choice is made, not in a tooltip
         self._row("Save recordings on this PC", self.logging,

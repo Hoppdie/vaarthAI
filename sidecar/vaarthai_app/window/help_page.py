@@ -127,7 +127,8 @@ class HelpPage(Page):
         card.body.addWidget(Text(f"VaarthAI {__version__}", TEXT, weight=QFont.Medium))
         card.body.addWidget(Text(
             "From வார்த்தை (vaarthai), Tamil for “word”. Free and open source under the MIT licence. "
-            "Speech model: Whisper by OpenAI, also open source.", TEXT_2))
+            "Speech model: Whisper by OpenAI. Built-in prompt writer: Qwen2.5 by Alibaba Cloud. Both open "
+            "source.", TEXT_2))
         card.body.addWidget(caption("An independent project, not affiliated with OpenAI.", TEXT_3))
         links = []
         for label, url in (("View the source code", SOURCE_URL), ("Licence", LICENCE_URL)):

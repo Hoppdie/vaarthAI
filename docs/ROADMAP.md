@@ -67,7 +67,7 @@ Whisper (transcribe) → Tanglish normalizer → local translation model (IndicT
 ```
 
 Ground rules for the experiment:
-- **Local only.** No cloud LLM polish step — that breaks the free/offline premise.
+- **Local by default.** A cloud step may only ever be opt-in and text-only, like prompt mode's Claude writer.
 - **VRAM must fit:** large-v3 int8 + translation model within 8GB, or drop to whisper-medium for cascade mode.
 - **A/B against baseline** on the same held-out utterances (BLEU/chrF + blind preference); ship only if it wins.
 - Known risk: IndicTrans2 expects clean Tamil script; the normalizer step (romanized/code-mixed → clean input) is the hard, unsolved part. The LoRA fine-tune (Phase 4) attacks the same problem with one model and is preferred if gains are comparable.

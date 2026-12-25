@@ -12,14 +12,14 @@ Free, local, open-source voice dictation for Windows. English + Tamil + Tanglish
 ## Layout
 - `sidecar/vaarthai_app/`: the PySide6 app. `docs/ARCHITECTURE.md` lists every module.
 - `sidecar/vaarthai_sidecar/`: engine, microphone, datastore, export, CLI.
-- `sidecar/tests/`: `test_engine`, `test_setup`, `test_slang`, `test_dictation`, `test_ui_units`, `test_motion`, `test_window` need no GPU and run in CI. Run all seven after any change to the app. `test_app_e2e` needs the model and a GPU: run it after engine or controller changes.
+- `sidecar/tests/`: `test_engine`, `test_setup`, `test_prompt`, `test_slang`, `test_dictation`, `test_ui_units`, `test_motion`, `test_window` need no GPU and run in CI. Run all eight after any change to the app. `test_app_e2e` needs the model and a GPU: run it after engine or controller changes.
 - `Setup.cmd` + `scripts/setup.py`: what users run. `VaarthAI.cmd` starts the app.
 - `sidecar/.venv/`: on a python.org Python 3.12 to 3.14, not uv-managed.
 - `data/`: gitignored. New installs save opted-in recordings in `%LOCALAPPDATA%\VaarthAI\data`.
 
 ## Core invariants
 - Whisper is always called with `task=translate` → English output regardless of input language. No language toggle in v1.
-- All processing is local. Audio never leaves the machine. Saving recordings is opt-in, and an utterance keeps the consent it was started under.
+- Audio never leaves the machine. Text leaves it only in prompt mode, when the user picked Claude or another online writer and gave it a key; the built-in writer is local. Saving recordings is opt-in, and an utterance keeps the consent it was started under.
 - Text is typed only where the user was when they finished speaking, never into password boxes, and never with control characters.
 - A built-in slang entry must not match an English word, a name or an abbreviation.
 - 8GB VRAM budget (RTX 5070 reference): large-v3 runs fp16 (~3.5GB); fine-tuning uses LoRA/QLoRA, not full fine-tune.
