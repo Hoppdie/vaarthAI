@@ -3,3 +3,9 @@ contact_links:
   - name: No GitHub account? Use the short form
     url: https://docs.google.com/forms/d/e/1FAIpQLSfTUHrvn5YmWldh0CSXsHkBukn7rC5_SRIr0cZhy6AWbKqTPg/viewform
     about: Private report, no sign-in needed. GitHub கணக்கு இல்லையா? இந்தப் படிவத்தில் தெரிவிக்கலாம்.
+  - name: Security problem? Report it privately
+    url: https://github.com/Hoppdie/vaarthAI/security/advisories/new
+    about: Please don't open a public issue for security problems. See SECURITY.md.
+  - name: How to contribute
+    url: https://github.com/Hoppdie/vaarthAI/blob/main/CONTRIBUTING.md
+    about: Setting up, running the tests, and what help is most wanted.

@@ -1,0 +1,54 @@
+name: It works (or not) on my PC
+description: Tell us how VaarthAI runs on your graphics card. Only one card has been tested so far. / உங்கள் கணினியில் எப்படி இயங்குகிறது?
+labels: [hardware]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reports from any NVIDIA card help, and so do reports from AMD, Intel or no graphics card.
+        **Issues are public.** Don't paste your Windows user name or private text.
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card and its memory
+      placeholder: "NVIDIA GeForce RTX 3060, 12 GB"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 24H2"
+    validations:
+      required: true
+  - type: dropdown
+    id: setup
+    attributes:
+      label: Did Setup finish?
+      options:
+        - "Yes, first time"
+        - "Yes, after running it again"
+        - "No"
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Which model did Setup choose?
+      description: large-v3 or medium. It's in Help, Report a problem, Copy details.
+    validations:
+      required: false
+  - type: input
+    id: speed
+    attributes:
+      label: About how long does a short sentence take, from letting go of the key to text appearing?
+      placeholder: "about 1 second"
+    validations:
+      required: false
+  - type: textarea
+    id: details
+    attributes:
+      label: App details and anything else
+      description: In VaarthAI, choose Help, Report a problem, then Copy details, and paste here. Mention Smart App Control messages, if you saw any.
+    validations:
+      required: false
